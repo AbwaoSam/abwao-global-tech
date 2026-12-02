@@ -18,5 +18,12 @@ export const loginSchema = z.object({
     ),
 });
 
+export const resendVerificationSchema = z.object({
+  email: z.string().trim().email().toLowerCase(),
+});
+
 export type RegisterInput = z.infer<typeof registerSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
+export type ResendVerificationInput = z.infer<
+  typeof resendVerificationSchema
+>;

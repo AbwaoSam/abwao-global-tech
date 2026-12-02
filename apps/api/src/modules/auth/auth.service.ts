@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import prisma from "../../config/prisma";
 import { AppError } from "../../common/errors/app-error";
 import type { LoginInput, RegisterInput } from "./auth.schema";
+import { createEmailVerificationToken } from "./email-verification.service";
 
 const SALT_ROUNDS = 12;
 
@@ -33,7 +34,7 @@ export const registerUser = async (data: RegisterInput) => {
     SALT_ROUNDS
   );
 
-  return prisma.user.create({
+  const user = await prisma.user.create({
     data: {
       firstName: data.firstName,
       lastName: data.lastName,
@@ -42,6 +43,10 @@ export const registerUser = async (data: RegisterInput) => {
     },
     select: safeUserSelect,
   });
+
+  await createEmailVerificationToken(user.id, user.email);
+
+  return user;
 };
 
 export const loginUser = async (data: LoginInput) => {
@@ -57,6 +62,13 @@ export const loginUser = async (data: LoginInput) => {
 
   if (!user.isActive) {
     throw new AppError("This account is inactive", 403);
+  }
+
+  if (!user.emailVerified) {
+    throw new AppError(
+      "Please verify your email address before logging in",
+      403
+    );
   }
 
   const passwordMatches = await bcrypt.compare(

@@ -1,4 +1,7 @@
 import { Request, Response, NextFunction } from "express";
+import { verifyEmailToken, resendVerificationEmail } from "./email-verification.service";
+import { AppError} from "../../common/errors/app-error";
+import { resendVerificationSchema } from "./auth.schema";
 import {
   registerUser,
   loginUser,
@@ -42,6 +45,49 @@ export const loginController = async (
       success: true,
       message: "Login credentials verified successfully",
       data: user,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const verifyEmailController = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const token = req.query.token;
+
+    if (typeof token !== "string") {
+      throw new AppError("A valid verification token is required", 400);
+    }
+
+    await verifyEmailToken(token);
+
+    return res.status(200).json({
+      success: true,
+      message: "Email address verified successfully",
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const resendVerificationController = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const { email } = resendVerificationSchema.parse(req.body);
+
+    await resendVerificationEmail(email);
+
+    return res.status(200).json({
+      success: true,
+      message:
+        "If an unverified account exists for that email, a verification link will be sent.",
     });
   } catch (error) {
     next(error);

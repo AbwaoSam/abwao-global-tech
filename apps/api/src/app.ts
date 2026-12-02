@@ -13,6 +13,14 @@ app.use(
   pinoHttp({
     logger,
     autoLogging: true,
+    serializers: {
+      req(req) {
+        return {
+          method: req.method,
+          url: req.url?.split("?")[0],
+        };
+      },
+    },
   })
 );
 
