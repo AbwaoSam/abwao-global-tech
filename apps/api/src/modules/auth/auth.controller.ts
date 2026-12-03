@@ -1,7 +1,15 @@
 import { Request, Response, NextFunction } from "express";
 import { verifyEmailToken, resendVerificationEmail } from "./email-verification.service";
 import { AppError} from "../../common/errors/app-error";
-import { resendVerificationSchema } from "./auth.schema";
+import {
+  resendVerificationSchema,
+  forgotPasswordSchema,
+  resetPasswordSchema,
+ } from "./auth.schema";
+import {
+  requestPasswordReset,
+  resetUserPassword,
+} from "./password-reset.service";
 import {
   registerUser,
   loginUser,
@@ -88,6 +96,45 @@ export const resendVerificationController = async (
       success: true,
       message:
         "If an unverified account exists for that email, a verification link will be sent.",
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const forgotPasswordController = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const { email } = forgotPasswordSchema.parse(req.body);
+
+    await requestPasswordReset(email);
+
+    return res.status(200).json({
+      success: true,
+      message:
+        "If an account exists for that email, a password reset link will be sent.",
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const resetPasswordController = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const validatedData = resetPasswordSchema.parse(req.body);
+
+    await resetUserPassword(validatedData);
+
+    return res.status(200).json({
+      success: true,
+      message: "Password reset successfully. Please log in with your new password.",
     });
   } catch (error) {
     next(error);
