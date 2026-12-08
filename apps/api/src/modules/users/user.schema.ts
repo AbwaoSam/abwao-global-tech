@@ -19,5 +19,16 @@ export const updateUserSchema = z.object({
   { message: "At least one field must be provided" }
 );
 
+export const updateProfileSchema = z
+  .object({
+    firstName: z.string().trim().min(2).max(50).optional(),
+    lastName: z.string().trim().min(2).max(50).optional(),
+  })
+  .refine(
+    (data) => Object.keys(data).length > 0,
+    { message: "At least one profile field must be provided" }
+  );
+
 export type CreateUserInput = z.infer<typeof createUserSchema>;
 export type UpdateUserInput = z.infer<typeof updateUserSchema>;
+export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;
