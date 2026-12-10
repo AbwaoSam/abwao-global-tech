@@ -8,19 +8,20 @@ datasource db {
 }
 
 model User {
-  id                     String                  @id @default(uuid())
-  firstName              String
-  lastName               String
-  email                  String                  @unique
-  password               String
-  emailVerified          Boolean                 @default(false)
-  isActive               Boolean                 @default(true)
-  createdAt              DateTime                @default(now())
-  updatedAt              DateTime                @updatedAt
+  id            String   @id @default(uuid())
+  firstName     String
+  lastName      String
+  email         String   @unique
+  password      String
+  emailVerified Boolean  @default(false)
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
-  emailVerificationTokens EmailVerificationToken[]
-  passwordResetTokens     PasswordResetToken[]
-  memberships             Membership[]
+  emailVerificationTokens     EmailVerificationToken[]
+  passwordResetTokens         PasswordResetToken[]
+  memberships                 Membership[]
+  sentOrganizationInvitations OrganizationInvitation[]
 }
 
 model EmailVerificationToken {
@@ -52,14 +53,15 @@ model PasswordResetToken {
 }
 
 model Organization {
-  id          String       @id @default(uuid())
+  id          String    @id @default(uuid())
   name        String
   description String?
-  createdAt   DateTime     @default(now())
-  updatedAt   DateTime     @updatedAt
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
   archivedAt  DateTime?
 
   memberships Membership[]
+  invitations OrganizationInvitation[]
 }
 
 model Membership {
@@ -77,8 +79,41 @@ model Membership {
   @@index([userId, role])
 }
 
+model OrganizationInvitation {
+  id             String           @id @default(uuid())
+  email          String
+  organizationId String
+  invitedById    String
+  role           InvitationRole
+  tokenHash      String           @unique
+  status         InvitationStatus @default(PENDING)
+  expiresAt      DateTime
+  acceptedAt     DateTime?
+  revokedAt      DateTime?
+  createdAt      DateTime         @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  invitedBy    User         @relation(fields: [invitedById], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, email, status])
+  @@index([invitedById])
+  @@index([expiresAt])
+}
+
 enum MembershipRole {
   OWNER
   ADMIN
   MEMBER
+}
+
+enum InvitationRole {
+  ADMIN
+  MEMBER
+}
+
+enum InvitationStatus {
+  PENDING
+  ACCEPTED
+  REVOKED
+  EXPIRED
 }
