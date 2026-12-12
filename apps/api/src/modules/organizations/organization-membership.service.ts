@@ -219,3 +219,241 @@ export const changeOrganizationMemberRole = async (
     return updatedMembership;
   });
 };
+
+type MembershipTerminationMode = "REMOVED" | "VOLUNTARY_LEAVE";
+
+const terminateOrganizationMembership = async (
+  organizationId: string,
+  actorUserId: string,
+  targetUserId: string,
+  mode: MembershipTerminationMode,
+) => {
+  return prisma.$transaction(async (tx) => {
+    // Follow the established lock order:
+    // Organization -> Users -> Memberships.
+    const organizationLocked = await lockOrganization(tx, organizationId);
+
+    if (!organizationLocked) {
+      throw new AppError("Organization not found", 404);
+    }
+
+    const organization = await tx.organization.findUnique({
+      where: { id: organizationId },
+      select: {
+        id: true,
+        archivedAt: true,
+      },
+    });
+
+    if (!organization) {
+      throw new AppError("Organization not found", 404);
+    }
+
+    if (organization.archivedAt) {
+      throw new AppError(
+        "Membership management is unavailable for archived organizations",
+        403,
+      );
+    }
+
+    if (mode === "REMOVED" && actorUserId === targetUserId) {
+      throw new AppError(
+        "You cannot remove yourself. Use the leave organization operation instead",
+        403,
+      );
+    }
+
+    const lockedUserIds = await lockUsers(tx, [actorUserId, targetUserId]);
+
+    if (!lockedUserIds.has(actorUserId)) {
+      throw new AppError(
+        "You are not authorized to manage this organization's members",
+        403,
+      );
+    }
+
+    if (!lockedUserIds.has(targetUserId)) {
+      throw new AppError("Organization member not found", 404);
+    }
+
+    await lockMemberships(tx, organizationId, [actorUserId, targetUserId]);
+
+    const actorMembership = await tx.membership.findUnique({
+      where: {
+        userId_organizationId: {
+          userId: actorUserId,
+          organizationId,
+        },
+      },
+      select: {
+        role: true,
+        user: {
+          select: {
+            firstName: true,
+            lastName: true,
+            isActive: true,
+          },
+        },
+      },
+    });
+
+    if (!actorMembership || !actorMembership.user.isActive) {
+      throw new AppError(
+        "You are not authorized to manage this organization's members",
+        403,
+      );
+    }
+
+    const targetMembership = await tx.membership.findUnique({
+      where: {
+        userId_organizationId: {
+          userId: targetUserId,
+          organizationId,
+        },
+      },
+      select: {
+        id: true,
+        role: true,
+        user: {
+          select: {
+            firstName: true,
+            lastName: true,
+          },
+        },
+      },
+    });
+
+    if (!targetMembership) {
+      throw new AppError("Organization member not found", 404);
+    }
+
+    if (targetMembership.role === "OWNER") {
+      throw new AppError(
+        mode === "VOLUNTARY_LEAVE"
+          ? "You must transfer ownership before leaving this organization"
+          : "The OWNER cannot be removed. Ownership must be transferred first",
+        403,
+      );
+    }
+
+    if (mode === "REMOVED") {
+      const canRemove =
+        actorMembership.role === "OWNER" ||
+        (actorMembership.role === "ADMIN" &&
+          targetMembership.role === "MEMBER");
+
+      if (!canRemove) {
+        throw new AppError(
+          "You are not authorized to remove this organization member",
+          403,
+        );
+      }
+    } else if (
+      actorMembership.role !== "ADMIN" &&
+      actorMembership.role !== "MEMBER"
+    ) {
+      throw new AppError(
+        "The OWNER must transfer ownership before leaving this organization",
+        403,
+      );
+    }
+
+    const actorName = `${actorMembership.user.firstName} ${actorMembership.user.lastName}`;
+
+    const endedByUserId = actorUserId;
+    const departureType = mode === "REMOVED" ? "REMOVED" : "VOLUNTARY_LEAVE";
+
+    // Use PostgreSQL's transaction timestamp and interval arithmetic
+    // so the retention deadline exactly matches the database constraint.
+    const terminatedHistory = await tx.$queryRaw<
+      { id: string; endedAt: Date; retentionExpiresAt: Date }[]
+    >`
+      UPDATE "MembershipHistory"
+      SET
+        "roleAtEnd" = CAST(${targetMembership.role} AS "MembershipRole"),
+        "endedAt" = CURRENT_TIMESTAMP,
+        "departureType" = CAST(${departureType} AS "MembershipDepartureType"),
+        "retentionExpiresAt" = CURRENT_TIMESTAMP + INTERVAL '12 months',
+        "endedByUserId" = ${endedByUserId},
+        "endedByNameSnapshot" = ${actorName}
+      WHERE "organizationId" = ${organizationId}
+        AND "userId" = ${targetUserId}
+        AND "endedAt" IS NULL
+      RETURNING
+        "id",
+        "endedAt",
+        "retentionExpiresAt"
+    `;
+
+    if (terminatedHistory.length !== 1) {
+      throw new AppError(
+        "The active membership history record is missing or inconsistent",
+        500,
+      );
+    }
+
+    await createOrganizationAuditLog(tx, {
+      organizationId,
+      actorUserId,
+      actorNameSnapshot: actorName,
+      subjectUserId: targetUserId,
+      subjectFirstNameSnapshot: targetMembership.user.firstName,
+      subjectLastNameSnapshot: targetMembership.user.lastName,
+      eventType:
+        mode === "REMOVED"
+          ? AUDIT_EVENTS.MEMBER_REMOVED
+          : AUDIT_EVENTS.MEMBER_LEFT,
+      previousRole: targetMembership.role,
+      details: {
+        departureType,
+        membershipHistoryId: terminatedHistory[0].id,
+      },
+    });
+
+    const deletion = await tx.membership.deleteMany({
+      where: {
+        id: targetMembership.id,
+        organizationId,
+        userId: targetUserId,
+      },
+    });
+
+    if (deletion.count !== 1) {
+      throw new AppError("The active membership could not be terminated", 500);
+    }
+
+    return {
+      organizationId,
+      userId: targetUserId,
+      previousRole: targetMembership.role,
+      departureType,
+      endedAt: terminatedHistory[0].endedAt,
+      retentionExpiresAt: terminatedHistory[0].retentionExpiresAt,
+    };
+  });
+};
+
+export const removeOrganizationMember = async (
+  organizationId: string,
+  actorUserId: string,
+  targetUserId: string,
+) => {
+  return terminateOrganizationMembership(
+    organizationId,
+    actorUserId,
+    targetUserId,
+    "REMOVED",
+  );
+};
+
+export const leaveOrganization = async (
+  organizationId: string,
+  actorUserId: string,
+) => {
+  return terminateOrganizationMembership(
+    organizationId,
+    actorUserId,
+    actorUserId,
+    "VOLUNTARY_LEAVE",
+  );
+};
