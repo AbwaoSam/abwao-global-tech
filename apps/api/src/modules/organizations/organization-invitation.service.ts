@@ -41,6 +41,20 @@ const lockOrganization = async (
   return rows.length === 1;
 };
 
+const lockOrganizationForUpdate = async (
+  tx: TransactionClient,
+  organizationId: string,
+): Promise<boolean> => {
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    SELECT "id"
+    FROM "Organization"
+    WHERE "id" = ${organizationId}
+    FOR UPDATE
+  `;
+
+  return rows.length === 1;
+};
+
 const lockUser = async (
   tx: TransactionClient,
   userId: string,
@@ -446,7 +460,7 @@ export const acceptOrganizationInvitation = async (
         throw new AppError("Invalid organization invitation", 404);
       }
 
-      const organizationLocked = await lockOrganization(
+      const organizationLocked = await lockOrganizationForUpdate(
         tx,
         initialInvitation.organizationId,
       );
