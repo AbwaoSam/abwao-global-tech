@@ -4,6 +4,8 @@ import type { Prisma } from "../../generated/prisma/client";
 import { AppError } from "../../common/errors/app-error";
 import { sendOrganizationInvitationEmail } from "../auth/email.service";
 import type { CreateOrganizationInvitationInput } from "./organization-invitation.schema";
+import { createOrganizationAuditLog } from "../audit/audit.service";
+import { AUDIT_EVENTS } from "../audit/audit-events";
 
 const INVITATION_EXPIRY_DAYS = 7;
 const MILLISECONDS_PER_DAY = 24 * 60 * 60 * 1000;
@@ -519,6 +521,8 @@ export const acceptOrganizationInvitation = async (
         where: { id: userId },
         select: {
           id: true,
+          firstName: true,
+          lastName: true,
           email: true,
           emailVerified: true,
           isActive: true,
@@ -608,6 +612,32 @@ export const acceptOrganizationInvitation = async (
           organizationId: true,
           role: true,
           createdAt: true,
+        },
+      });
+
+      await tx.membershipHistory.create({
+        data: {
+          organizationId: invitation.organizationId,
+          userId: user.id,
+          memberFirstNameSnapshot: user.firstName,
+          memberLastNameSnapshot: user.lastName,
+          memberEmailSnapshot: user.email,
+          roleAtStart: membership.role,
+          startedAt: membership.createdAt,
+        },
+      });
+
+      await createOrganizationAuditLog(tx, {
+        organizationId: invitation.organizationId,
+        actorUserId: user.id,
+        actorNameSnapshot: `${user.firstName} ${user.lastName}`,
+        subjectUserId: user.id,
+        subjectFirstNameSnapshot: user.firstName,
+        subjectLastNameSnapshot: user.lastName,
+        eventType: AUDIT_EVENTS.MEMBER_ADDED,
+        newRole: membership.role,
+        details: {
+          invitationId: invitation.id,
         },
       });
 

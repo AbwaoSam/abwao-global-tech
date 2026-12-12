@@ -22,6 +22,7 @@ model User {
   passwordResetTokens         PasswordResetToken[]
   memberships                 Membership[]
   sentOrganizationInvitations OrganizationInvitation[]
+  membershipHistory           MembershipHistory[]
 }
 
 model EmailVerificationToken {
@@ -98,6 +99,58 @@ model OrganizationInvitation {
   @@index([organizationId, email, status])
   @@index([invitedById])
   @@index([expiresAt])
+}
+
+model MembershipHistory {
+  id                       String                   @id @default(uuid())
+  organizationId           String
+  userId                   String?
+  memberFirstNameSnapshot  String
+  memberLastNameSnapshot   String
+  memberEmailSnapshot      String
+  roleAtStart              MembershipRole
+  roleAtEnd                MembershipRole?
+  startedAt                DateTime
+  endedAt                  DateTime?
+  departureType            MembershipDepartureType?
+  departureReason          String?
+  endedByUserId            String?
+  endedByNameSnapshot      String?
+  retentionExpiresAt       DateTime?
+  createdAt                DateTime                 @default(now())
+
+  user         User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, endedAt])
+  @@index([userId])
+  @@index([retentionExpiresAt])
+}
+
+model OrganizationAuditLog {
+  id                         String   @id @default(uuid())
+  organizationId             String
+  actorUserId                String?
+  actorNameSnapshot          String?
+  subjectUserId              String?
+  subjectFirstNameSnapshot   String?
+  subjectLastNameSnapshot    String?
+  eventType                  String
+  previousRole               MembershipRole?
+  newRole                    MembershipRole?
+  details                    Json?
+  createdAt                  DateTime @default(now())
+
+
+  @@index([organizationId, createdAt])
+  @@index([organizationId, subjectUserId, createdAt])
+  @@index([actorUserId, createdAt])
+  @@index([eventType, createdAt])
+}
+
+enum MembershipDepartureType {
+  REMOVED
+  VOLUNTARY_LEAVE
+  ACCOUNT_DELETION
 }
 
 enum MembershipRole {
