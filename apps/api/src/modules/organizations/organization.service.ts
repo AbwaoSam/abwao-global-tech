@@ -1,6 +1,8 @@
 import prisma from "../../config/prisma";
 import { AppError } from "../../common/errors/app-error";
 import type { CreateOrganizationInput } from "./organization.schema";
+import { createOrganizationAuditLog } from "../audit/audit.service";
+import { AUDIT_EVENTS } from "../audit/audit-events";
 
 const FREE_ORGANIZATION_LIMIT = 2;
 
@@ -26,6 +28,9 @@ export const createOrganization = async (
       where: { id: userId },
       select: {
         id: true,
+        firstName: true,
+        lastName: true,
+        email: true,
         emailVerified: true,
         isActive: true,
       },
@@ -58,20 +63,20 @@ export const createOrganization = async (
       );
     }
 
-    // Create the organization and its owner membership atomically.
+    // Create the organization and its initial OWNER membership atomically.
     const organization = await tx.organization.create({
       data: {
         name: data.name,
         description: data.description,
         memberships: {
-            create: {
-                user: {
-                connect: {
-                    id: userId,
-                },
-                },
-                role: "OWNER",
+          create: {
+            user: {
+              connect: {
+                id: userId,
+              },
             },
+            role: "OWNER",
+          },
         },
       },
       select: {
@@ -91,6 +96,43 @@ export const createOrganization = async (
             createdAt: true,
           },
         },
+      },
+    });
+
+    const ownerMembership = organization.memberships[0];
+
+    if (!ownerMembership) {
+      throw new AppError(
+        "Failed to create the initial organization owner membership",
+        500
+      );
+    }
+
+    // Start the OWNER's continuous membership history.
+    await tx.membershipHistory.create({
+      data: {
+        organizationId: organization.id,
+        userId: user.id,
+        memberFirstNameSnapshot: user.firstName,
+        memberLastNameSnapshot: user.lastName,
+        memberEmailSnapshot: user.email,
+        roleAtStart: ownerMembership.role,
+        startedAt: ownerMembership.createdAt,
+      },
+    });
+
+    // Record the initial membership in the organization audit log.
+    await createOrganizationAuditLog(tx, {
+      organizationId: organization.id,
+      actorUserId: user.id,
+      actorNameSnapshot: `${user.firstName} ${user.lastName}`,
+      subjectUserId: user.id,
+      subjectFirstNameSnapshot: user.firstName,
+      subjectLastNameSnapshot: user.lastName,
+      eventType: AUDIT_EVENTS.MEMBER_ADDED,
+      newRole: ownerMembership.role,
+      details: {
+        source: "ORGANIZATION_CREATION",
       },
     });
 
