@@ -6,6 +6,7 @@ import { sendOrganizationInvitationEmail } from "../auth/email.service";
 import type { CreateOrganizationInvitationInput } from "./organization-invitation.schema";
 import { createOrganizationAuditLog } from "../audit/audit.service";
 import { AUDIT_EVENTS } from "../audit/audit-events";
+import { acquireMembershipMutationLock } from "./membership-mutation-lock";
 
 const INVITATION_EXPIRY_DAYS = 7;
 const MILLISECONDS_PER_DAY = 24 * 60 * 60 * 1000;
@@ -459,6 +460,9 @@ export const acceptOrganizationInvitation = async (
       if (!initialInvitation) {
         throw new AppError("Invalid organization invitation", 404);
       }
+
+      // Serialize membership mutations before acquiring row locks.
+      await acquireMembershipMutationLock(tx);
 
       const organizationLocked = await lockOrganizationForUpdate(
         tx,

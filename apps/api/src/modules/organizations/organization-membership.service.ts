@@ -4,6 +4,7 @@ import { AppError } from "../../common/errors/app-error";
 import type { ChangeMembershipRoleInput } from "./organization-membership.schema";
 import { createOrganizationAuditLog } from "../audit/audit.service";
 import { AUDIT_EVENTS } from "../audit/audit-events";
+import { acquireMembershipMutationLock } from "./membership-mutation-lock";
 
 type TransactionClient = Prisma.TransactionClient;
 
@@ -69,6 +70,9 @@ export const changeOrganizationMemberRole = async (
   data: ChangeMembershipRoleInput,
 ) => {
   return prisma.$transaction(async (tx) => {
+    // Serialize membership mutations before acquiring row locks.
+    await acquireMembershipMutationLock(tx);
+
     const organizationLocked = await lockOrganization(tx, organizationId);
 
     if (!organizationLocked) {
@@ -230,7 +234,9 @@ const terminateOrganizationMembership = async (
 ) => {
   return prisma.$transaction(async (tx) => {
     // Follow the established lock order:
-    // Organization -> Users -> Memberships.
+    // Membership mutex -> Organization -> Users -> Memberships.
+    await acquireMembershipMutationLock(tx);
+
     const organizationLocked = await lockOrganization(tx, organizationId);
 
     if (!organizationLocked) {

@@ -3,14 +3,18 @@ import { AppError } from "../../common/errors/app-error";
 import type { CreateOrganizationInput } from "./organization.schema";
 import { createOrganizationAuditLog } from "../audit/audit.service";
 import { AUDIT_EVENTS } from "../audit/audit-events";
+import { acquireMembershipMutationLock } from "./membership-mutation-lock";
 
 const FREE_ORGANIZATION_LIMIT = 2;
 
 export const createOrganization = async (
   userId: string,
-  data: CreateOrganizationInput
+  data: CreateOrganizationInput,
 ) => {
   return prisma.$transaction(async (tx) => {
+    // Serialize membership mutations before acquiring any row locks.
+    await acquireMembershipMutationLock(tx);
+
     // Lock the user row to prevent concurrent quota bypass.
     const users = await tx.$queryRaw<{ id: string }[]>`
       SELECT "id"
@@ -43,7 +47,7 @@ export const createOrganization = async (
     if (!user.emailVerified) {
       throw new AppError(
         "Please verify your email address before creating an organization",
-        403
+        403,
       );
     }
 
@@ -59,7 +63,7 @@ export const createOrganization = async (
     if (ownedOrganizationCount >= FREE_ORGANIZATION_LIMIT) {
       throw new AppError(
         "You have reached your organization limit. Upgrade your plan to create more organizations.",
-        403
+        403,
       );
     }
 
@@ -104,7 +108,7 @@ export const createOrganization = async (
     if (!ownerMembership) {
       throw new AppError(
         "Failed to create the initial organization owner membership",
-        500
+        500,
       );
     }
 
