@@ -6,6 +6,7 @@ import { sendOrganizationInvitationEmail } from "../auth/email.service";
 import type { CreateOrganizationInvitationInput } from "./organization-invitation.schema";
 import { createOrganizationAuditLog } from "../audit/audit.service";
 import { AUDIT_EVENTS } from "../audit/audit-events";
+import { acquireMembershipMutationLock } from "./membership-mutation-lock";
 
 const INVITATION_EXPIRY_DAYS = 7;
 const MILLISECONDS_PER_DAY = 24 * 60 * 60 * 1000;
@@ -36,6 +37,20 @@ const lockOrganization = async (
     FROM "Organization"
     WHERE "id" = ${organizationId}
     FOR SHARE
+  `;
+
+  return rows.length === 1;
+};
+
+const lockOrganizationForUpdate = async (
+  tx: TransactionClient,
+  organizationId: string,
+): Promise<boolean> => {
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    SELECT "id"
+    FROM "Organization"
+    WHERE "id" = ${organizationId}
+    FOR UPDATE
   `;
 
   return rows.length === 1;
@@ -446,7 +461,10 @@ export const acceptOrganizationInvitation = async (
         throw new AppError("Invalid organization invitation", 404);
       }
 
-      const organizationLocked = await lockOrganization(
+      // Serialize membership mutations before acquiring row locks.
+      await acquireMembershipMutationLock(tx);
+
+      const organizationLocked = await lockOrganizationForUpdate(
         tx,
         initialInvitation.organizationId,
       );

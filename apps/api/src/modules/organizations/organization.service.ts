@@ -1,14 +1,19 @@
 import prisma from "../../config/prisma";
 import { AppError } from "../../common/errors/app-error";
 import type { CreateOrganizationInput } from "./organization.schema";
-
-const FREE_ORGANIZATION_LIMIT = 2;
+import { createOrganizationAuditLog } from "../audit/audit.service";
+import { AUDIT_EVENTS } from "../audit/audit-events";
+import { acquireMembershipMutationLock } from "./membership-mutation-lock";
+import { assertOrganizationOwnershipCapacity } from "./organization-capacity.service";
 
 export const createOrganization = async (
   userId: string,
-  data: CreateOrganizationInput
+  data: CreateOrganizationInput,
 ) => {
   return prisma.$transaction(async (tx) => {
+    // Serialize membership mutations before acquiring any row locks.
+    await acquireMembershipMutationLock(tx);
+
     // Lock the user row to prevent concurrent quota bypass.
     const users = await tx.$queryRaw<{ id: string }[]>`
       SELECT "id"
@@ -26,6 +31,9 @@ export const createOrganization = async (
       where: { id: userId },
       select: {
         id: true,
+        firstName: true,
+        lastName: true,
+        email: true,
         emailVerified: true,
         isActive: true,
       },
@@ -38,40 +46,28 @@ export const createOrganization = async (
     if (!user.emailVerified) {
       throw new AppError(
         "Please verify your email address before creating an organization",
-        403
+        403,
       );
     }
 
     // Count all organizations owned by this user.
     // Archived organizations still consume ownership capacity.
-    const ownedOrganizationCount = await tx.membership.count({
-      where: {
-        userId,
-        role: "OWNER",
-      },
-    });
+    await assertOrganizationOwnershipCapacity(tx, userId);
 
-    if (ownedOrganizationCount >= FREE_ORGANIZATION_LIMIT) {
-      throw new AppError(
-        "You have reached your organization limit. Upgrade your plan to create more organizations.",
-        403
-      );
-    }
-
-    // Create the organization and its owner membership atomically.
+    // Create the organization and its initial OWNER membership atomically.
     const organization = await tx.organization.create({
       data: {
         name: data.name,
         description: data.description,
         memberships: {
-            create: {
-                user: {
-                connect: {
-                    id: userId,
-                },
-                },
-                role: "OWNER",
+          create: {
+            user: {
+              connect: {
+                id: userId,
+              },
             },
+            role: "OWNER",
+          },
         },
       },
       select: {
@@ -91,6 +87,43 @@ export const createOrganization = async (
             createdAt: true,
           },
         },
+      },
+    });
+
+    const ownerMembership = organization.memberships[0];
+
+    if (!ownerMembership) {
+      throw new AppError(
+        "Failed to create the initial organization owner membership",
+        500,
+      );
+    }
+
+    // Start the OWNER's continuous membership history.
+    await tx.membershipHistory.create({
+      data: {
+        organizationId: organization.id,
+        userId: user.id,
+        memberFirstNameSnapshot: user.firstName,
+        memberLastNameSnapshot: user.lastName,
+        memberEmailSnapshot: user.email,
+        roleAtStart: ownerMembership.role,
+        startedAt: ownerMembership.createdAt,
+      },
+    });
+
+    // Record the initial membership in the organization audit log.
+    await createOrganizationAuditLog(tx, {
+      organizationId: organization.id,
+      actorUserId: user.id,
+      actorNameSnapshot: `${user.firstName} ${user.lastName}`,
+      subjectUserId: user.id,
+      subjectFirstNameSnapshot: user.firstName,
+      subjectLastNameSnapshot: user.lastName,
+      eventType: AUDIT_EVENTS.MEMBER_ADDED,
+      newRole: ownerMembership.role,
+      details: {
+        source: "ORGANIZATION_CREATION",
       },
     });
 
