@@ -15,7 +15,7 @@ import type { Prisma } from "../../generated/prisma/client";
 export async function acquireMembershipMutationLock(
   tx: Prisma.TransactionClient,
 ): Promise<void> {
-  await tx.$queryRaw`
+  await tx.$executeRaw`
     SELECT pg_advisory_xact_lock(741852, 7)
   `;
 }

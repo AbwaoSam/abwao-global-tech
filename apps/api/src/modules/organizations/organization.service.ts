@@ -4,8 +4,7 @@ import type { CreateOrganizationInput } from "./organization.schema";
 import { createOrganizationAuditLog } from "../audit/audit.service";
 import { AUDIT_EVENTS } from "../audit/audit-events";
 import { acquireMembershipMutationLock } from "./membership-mutation-lock";
-
-const FREE_ORGANIZATION_LIMIT = 2;
+import { assertOrganizationOwnershipCapacity } from "./organization-capacity.service";
 
 export const createOrganization = async (
   userId: string,
@@ -53,19 +52,7 @@ export const createOrganization = async (
 
     // Count all organizations owned by this user.
     // Archived organizations still consume ownership capacity.
-    const ownedOrganizationCount = await tx.membership.count({
-      where: {
-        userId,
-        role: "OWNER",
-      },
-    });
-
-    if (ownedOrganizationCount >= FREE_ORGANIZATION_LIMIT) {
-      throw new AppError(
-        "You have reached your organization limit. Upgrade your plan to create more organizations.",
-        403,
-      );
-    }
+    await assertOrganizationOwnershipCapacity(tx, userId);
 
     // Create the organization and its initial OWNER membership atomically.
     const organization = await tx.organization.create({

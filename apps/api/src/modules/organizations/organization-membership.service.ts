@@ -5,6 +5,7 @@ import type { ChangeMembershipRoleInput } from "./organization-membership.schema
 import { createOrganizationAuditLog } from "../audit/audit.service";
 import { AUDIT_EVENTS } from "../audit/audit-events";
 import { acquireMembershipMutationLock } from "./membership-mutation-lock";
+import { assertOrganizationOwnershipCapacity } from "./organization-capacity.service";
 
 type TransactionClient = Prisma.TransactionClient;
 
@@ -462,4 +463,196 @@ export const leaveOrganization = async (
     actorUserId,
     "VOLUNTARY_LEAVE",
   );
+};
+
+export const transferOrganizationOwnership = async (
+  organizationId: string,
+  actorUserId: string,
+  targetUserId: string,
+) => {
+  return prisma.$transaction(async (tx) => {
+    // Serialize membership mutations before acquiring row locks.
+    await acquireMembershipMutationLock(tx);
+
+    const organizationLocked = await lockOrganization(tx, organizationId);
+
+    if (!organizationLocked) {
+      throw new AppError("Organization not found", 404);
+    }
+
+    const organization = await tx.organization.findUnique({
+      where: { id: organizationId },
+      select: {
+        id: true,
+        archivedAt: true,
+      },
+    });
+
+    if (!organization) {
+      throw new AppError("Organization not found", 404);
+    }
+
+    if (organization.archivedAt) {
+      throw new AppError(
+        "Membership operations are unavailable for archived organizations",
+        403,
+      );
+    }
+
+    if (actorUserId === targetUserId) {
+      throw new AppError("You are already the owner of this organization", 409);
+    }
+
+    const lockedUserIds = await lockUsers(tx, [actorUserId, targetUserId]);
+
+    if (!lockedUserIds.has(actorUserId)) {
+      throw new AppError("You are not authorized to transfer ownership", 403);
+    }
+
+    if (!lockedUserIds.has(targetUserId)) {
+      throw new AppError("Organization member not found", 404);
+    }
+
+    await lockMemberships(tx, organizationId, [actorUserId, targetUserId]);
+
+    const actorMembership = await tx.membership.findUnique({
+      where: {
+        userId_organizationId: {
+          userId: actorUserId,
+          organizationId,
+        },
+      },
+      select: {
+        id: true,
+        role: true,
+        user: {
+          select: {
+            firstName: true,
+            lastName: true,
+            isActive: true,
+          },
+        },
+      },
+    });
+
+    if (!actorMembership || actorMembership.role !== "OWNER") {
+      throw new AppError(
+        "Only the current organization owner can transfer ownership",
+        403,
+      );
+    }
+
+    if (!actorMembership.user.isActive) {
+      throw new AppError(
+        "Your account must be active to transfer ownership",
+        403,
+      );
+    }
+
+    const targetMembership = await tx.membership.findUnique({
+      where: {
+        userId_organizationId: {
+          userId: targetUserId,
+          organizationId,
+        },
+      },
+      select: {
+        id: true,
+        role: true,
+        user: {
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            isActive: true,
+            emailVerified: true,
+          },
+        },
+      },
+    });
+
+    if (!targetMembership) {
+      throw new AppError("Organization member not found", 404);
+    }
+
+    if (targetMembership.role === "OWNER") {
+      throw new AppError("The selected member is already an owner", 409);
+    }
+
+    if (!targetMembership.user.isActive) {
+      throw new AppError("The incoming owner must have an active account", 403);
+    }
+
+    if (!targetMembership.user.emailVerified) {
+      throw new AppError(
+        "The incoming owner must verify their email address first",
+        403,
+      );
+    }
+
+    // Check the incoming owner's capacity while the membership
+    // mutation mutex and both user row locks are still held.
+    await assertOrganizationOwnershipCapacity(tx, targetUserId);
+
+    // Demote the outgoing owner first to respect the partial
+    // unique index. The deferred constraint validates the final
+    // state when this transaction commits.
+    const outgoingMembership = await tx.membership.update({
+      where: { id: actorMembership.id },
+      data: { role: "ADMIN" },
+      select: {
+        id: true,
+        userId: true,
+        organizationId: true,
+        role: true,
+        createdAt: true,
+      },
+    });
+
+    const incomingMembership = await tx.membership.update({
+      where: { id: targetMembership.id },
+      data: { role: "OWNER" },
+      select: {
+        id: true,
+        userId: true,
+        organizationId: true,
+        role: true,
+        createdAt: true,
+      },
+    });
+
+    const auditLog = await createOrganizationAuditLog(tx, {
+      organizationId,
+      actorUserId,
+      actorNameSnapshot: `${actorMembership.user.firstName} ${actorMembership.user.lastName}`,
+      subjectUserId: targetUserId,
+      subjectFirstNameSnapshot: targetMembership.user.firstName,
+      subjectLastNameSnapshot: targetMembership.user.lastName,
+      eventType: AUDIT_EVENTS.OWNERSHIP_TRANSFERRED,
+      previousRole: targetMembership.role,
+      newRole: "OWNER",
+      details: {
+        outgoingOwner: {
+          userId: actorUserId,
+          firstName: actorMembership.user.firstName,
+          lastName: actorMembership.user.lastName,
+          previousRole: "OWNER",
+          newRole: "ADMIN",
+        },
+        incomingOwner: {
+          userId: targetUserId,
+          firstName: targetMembership.user.firstName,
+          lastName: targetMembership.user.lastName,
+          previousRole: targetMembership.role,
+          newRole: "OWNER",
+        },
+      },
+    });
+
+    return {
+      outgoingMembership,
+      incomingMembership,
+      auditLog,
+    };
+  });
 };
