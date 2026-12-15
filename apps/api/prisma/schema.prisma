@@ -23,6 +23,7 @@ model User {
   memberships                 Membership[]
   sentOrganizationInvitations OrganizationInvitation[]
   membershipHistory           MembershipHistory[]
+  platformEmployee            PlatformEmployee?
 }
 
 model EmailVerificationToken {
@@ -147,6 +148,19 @@ model OrganizationAuditLog {
   @@index([eventType, createdAt])
 }
 
+enum EmploymentStatus {
+  ACTIVE
+  SUSPENDED
+  TERMINATED
+}
+
+enum EmploymentChangeType {
+  HIRED
+  STATUS_CHANGED
+  DEPARTMENT_CHANGED
+  JOB_TITLE_CHANGED
+}
+
 enum MembershipDepartureType {
   REMOVED
   VOLUNTARY_LEAVE
@@ -178,4 +192,51 @@ model PlatformConfiguration {
   updatedAt              DateTime @updatedAt
 
   operatorOrganization Organization @relation(fields: [operatorOrganizationId], references: [id], onDelete: Restrict)
+}
+
+model PlatformEmployee {
+  id                String           @id @default(uuid())
+  userId            String?          @unique
+  employeeNumber    String           @unique
+  firstNameSnapshot String
+  lastNameSnapshot  String
+  emailSnapshot     String
+  department        String
+  jobTitle          String
+  status            EmploymentStatus @default(ACTIVE)
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+  employmentHistory EmploymentHistory[]
+}
+
+model EmploymentHistory {
+  id         String               @id @default(uuid())
+  employeeId String
+  changeType EmploymentChangeType
+
+  // Employee identity at the time of the change
+  employeeNumberSnapshot String
+  firstNameSnapshot      String
+  lastNameSnapshot       String
+  emailSnapshot          String
+
+  // Previous and resulting employment details
+  previousStatus     EmploymentStatus?
+  newStatus          EmploymentStatus
+  previousDepartment String?
+  newDepartment      String
+  previousJobTitle   String?
+  newJobTitle        String
+
+  // Person who authorized or performed the change
+  performedByNameSnapshot             String
+  performedByEmailSnapshot            String
+  performedByEmployeeNumberSnapshot  String?
+
+  reason    String
+  createdAt DateTime @default(now())
+
+  employee PlatformEmployee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
 }
