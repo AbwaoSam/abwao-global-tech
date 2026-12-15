@@ -1,9 +1,9 @@
-
 import bcrypt from "bcryptjs";
 import prisma from "../../config/prisma";
 import { AppError } from "../../common/errors/app-error";
 import type { LoginInput, RegisterInput } from "./auth.schema";
 import { createEmailVerificationToken } from "./email-verification.service";
+import { generateAccessToken } from "./token.service";
 
 const SALT_ROUNDS = 12;
 
@@ -29,10 +29,7 @@ export const registerUser = async (data: RegisterInput) => {
     throw new AppError("An account with this email already exists", 409);
   }
 
-  const hashedPassword = await bcrypt.hash(
-    data.password,
-    SALT_ROUNDS
-  );
+  const hashedPassword = await bcrypt.hash(data.password, SALT_ROUNDS);
 
   const user = await prisma.user.create({
     data: {
@@ -67,14 +64,11 @@ export const loginUser = async (data: LoginInput) => {
   if (!user.emailVerified) {
     throw new AppError(
       "Please verify your email address before logging in",
-      403
+      403,
     );
   }
 
-  const passwordMatches = await bcrypt.compare(
-    data.password,
-    user.password
-  );
+  const passwordMatches = await bcrypt.compare(data.password, user.password);
 
   if (!passwordMatches) {
     throw new AppError("Invalid email or password", 401);
@@ -82,5 +76,13 @@ export const loginUser = async (data: LoginInput) => {
 
   const { password, ...safeUser } = user;
 
-  return safeUser;
+  const accessToken = await generateAccessToken({
+    userId: user.id,
+    tokenVersion: user.tokenVersion,
+  });
+
+  return {
+    user: safeUser,
+    accessToken,
+  };
 };
