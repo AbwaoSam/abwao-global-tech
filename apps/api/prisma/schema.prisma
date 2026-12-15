@@ -61,8 +61,9 @@ model Organization {
   updatedAt   DateTime  @updatedAt
   archivedAt  DateTime?
 
-  memberships Membership[]
-  invitations OrganizationInvitation[]
+  memberships           Membership[]
+  invitations           OrganizationInvitation[]
+  platformConfiguration PlatformConfiguration?
 }
 
 model Membership {
@@ -102,24 +103,24 @@ model OrganizationInvitation {
 }
 
 model MembershipHistory {
-  id                       String                   @id @default(uuid())
-  organizationId           String
-  userId                   String?
-  memberFirstNameSnapshot  String
-  memberLastNameSnapshot   String
-  memberEmailSnapshot      String
-  roleAtStart              MembershipRole
-  roleAtEnd                MembershipRole?
-  startedAt                DateTime
-  endedAt                  DateTime?
-  departureType            MembershipDepartureType?
-  departureReason          String?
-  endedByUserId            String?
-  endedByNameSnapshot      String?
-  retentionExpiresAt       DateTime?
-  createdAt                DateTime                 @default(now())
+  id                      String                   @id @default(uuid())
+  organizationId          String
+  userId                  String?
+  memberFirstNameSnapshot String
+  memberLastNameSnapshot  String
+  memberEmailSnapshot     String
+  roleAtStart             MembershipRole
+  roleAtEnd               MembershipRole?
+  startedAt               DateTime
+  endedAt                 DateTime?
+  departureType           MembershipDepartureType?
+  departureReason         String?
+  endedByUserId           String?
+  endedByNameSnapshot     String?
+  retentionExpiresAt      DateTime?
+  createdAt               DateTime                 @default(now())
 
-  user         User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
 
   @@index([organizationId, endedAt])
   @@index([userId])
@@ -127,19 +128,18 @@ model MembershipHistory {
 }
 
 model OrganizationAuditLog {
-  id                         String   @id @default(uuid())
-  organizationId             String
-  actorUserId                String?
-  actorNameSnapshot          String?
-  subjectUserId              String?
-  subjectFirstNameSnapshot   String?
-  subjectLastNameSnapshot    String?
-  eventType                  String
-  previousRole               MembershipRole?
-  newRole                    MembershipRole?
-  details                    Json?
-  createdAt                  DateTime @default(now())
-
+  id                       String          @id @default(uuid())
+  organizationId           String
+  actorUserId              String?
+  actorNameSnapshot        String?
+  subjectUserId            String?
+  subjectFirstNameSnapshot String?
+  subjectLastNameSnapshot  String?
+  eventType                String
+  previousRole             MembershipRole?
+  newRole                  MembershipRole?
+  details                  Json?
+  createdAt                DateTime        @default(now())
 
   @@index([organizationId, createdAt])
   @@index([organizationId, subjectUserId, createdAt])
@@ -169,4 +169,13 @@ enum InvitationStatus {
   ACCEPTED
   REVOKED
   EXPIRED
+}
+
+model PlatformConfiguration {
+  id                     String   @id @default("platform")
+  operatorOrganizationId String   @unique
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+
+  operatorOrganization Organization @relation(fields: [operatorOrganizationId], references: [id], onDelete: Restrict)
 }
