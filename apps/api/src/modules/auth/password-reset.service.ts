@@ -19,7 +19,7 @@ const hashPasswordResetToken = (token: string): string => {
 
 export const createPasswordResetToken = async (
   userId: string,
-  email: string
+  email: string,
 ): Promise<void> => {
   // Invalidate previous unused reset tokens for this user.
   await prisma.passwordResetToken.deleteMany({
@@ -32,9 +32,7 @@ export const createPasswordResetToken = async (
   const token = generatePasswordResetToken();
   const tokenHash = hashPasswordResetToken(token);
 
-  const expiresAt = new Date(
-    Date.now() + TOKEN_EXPIRY_HOURS * 60 * 60 * 1000
-  );
+  const expiresAt = new Date(Date.now() + TOKEN_EXPIRY_HOURS * 60 * 60 * 1000);
 
   await prisma.passwordResetToken.create({
     data: {
@@ -44,8 +42,7 @@ export const createPasswordResetToken = async (
     },
   });
 
-  const resetUrl =
-    `${process.env.API_BASE_URL}/api/v1/auth/reset-password?token=${token}`;
+  const resetUrl = `${process.env.API_BASE_URL}/api/v1/auth/reset-password?token=${token}`;
 
   try {
     await sendPasswordResetEmail(email, resetUrl);
@@ -56,14 +53,12 @@ export const createPasswordResetToken = async (
 
     throw new AppError(
       "Unable to send password reset email. Please try again later.",
-      503
+      503,
     );
   }
 };
 
-export const requestPasswordReset = async (
-  email: string
-): Promise<void> => {
+export const requestPasswordReset = async (email: string): Promise<void> => {
   const user = await prisma.user.findUnique({
     where: { email },
     select: {
@@ -82,7 +77,7 @@ export const requestPasswordReset = async (
 };
 
 export const resetUserPassword = async (
-  data: ResetPasswordInput
+  data: ResetPasswordInput,
 ): Promise<void> => {
   const tokenHash = hashPasswordResetToken(data.token);
 
@@ -95,20 +90,14 @@ export const resetUserPassword = async (
   }
 
   if (resetToken.usedAt) {
-    throw new AppError(
-      "This password reset link has already been used",
-      400
-    );
+    throw new AppError("This password reset link has already been used", 400);
   }
 
   if (resetToken.expiresAt <= new Date()) {
     throw new AppError("This password reset link has expired", 400);
   }
 
-  const hashedPassword = await bcrypt.hash(
-    data.password,
-    SALT_ROUNDS
-  );
+  const hashedPassword = await bcrypt.hash(data.password, SALT_ROUNDS);
 
   await prisma.$transaction(async (tx) => {
     // Atomically claim the token to prevent concurrent reuse.
@@ -129,7 +118,12 @@ export const resetUserPassword = async (
 
     await tx.user.update({
       where: { id: resetToken.userId },
-      data: { password: hashedPassword },
+      data: {
+        password: hashedPassword,
+        tokenVersion: {
+          increment: 1,
+        },
+      },
     });
   });
 };

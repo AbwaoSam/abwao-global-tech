@@ -1,13 +1,14 @@
 import { Router } from "express";
 import userRoutes from "../../modules/users/user.routes";
 import authRoutes from "../../modules/auth/auth.routes";
+import platformRoutes from "../../modules/platform/platform.routes";
+import organizationRoutes from "../../modules/organizations/organization.routes";
 
 const router = Router();
 
-// Authentication endpoints
 router.use("/auth", authRoutes);
-
-// User management endpoints
 router.use("/users", userRoutes);
+router.use("/platform", platformRoutes);
+router.use("/", organizationRoutes);
 
 export default router;

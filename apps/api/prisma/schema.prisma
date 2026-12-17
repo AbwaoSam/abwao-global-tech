@@ -15,6 +15,7 @@ model User {
   password      String
   emailVerified Boolean  @default(false)
   isActive      Boolean  @default(true)
+  tokenVersion  Int      @default(0)
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
@@ -23,6 +24,7 @@ model User {
   memberships                 Membership[]
   sentOrganizationInvitations OrganizationInvitation[]
   membershipHistory           MembershipHistory[]
+  platformEmployee            PlatformEmployee?
 }
 
 model EmailVerificationToken {
@@ -147,6 +149,19 @@ model OrganizationAuditLog {
   @@index([eventType, createdAt])
 }
 
+enum EmploymentStatus {
+  ACTIVE
+  SUSPENDED
+  TERMINATED
+}
+
+enum EmploymentChangeType {
+  HIRED
+  STATUS_CHANGED
+  DEPARTMENT_CHANGED
+  JOB_TITLE_CHANGED
+}
+
 enum MembershipDepartureType {
   REMOVED
   VOLUNTARY_LEAVE
@@ -174,8 +189,115 @@ enum InvitationStatus {
 model PlatformConfiguration {
   id                     String   @id @default("platform")
   operatorOrganizationId String   @unique
+  founderEmployeeId      String   @unique
   createdAt              DateTime @default(now())
   updatedAt              DateTime @updatedAt
 
-  operatorOrganization Organization @relation(fields: [operatorOrganizationId], references: [id], onDelete: Restrict)
+  operatorOrganization Organization     @relation(fields: [operatorOrganizationId], references: [id], onDelete: Restrict)
+  founderEmployee      PlatformEmployee @relation("PlatformFounder", fields: [founderEmployeeId], references: [id], onDelete: Restrict)
+}
+
+model PlatformEmployee {
+  id                String           @id @default(uuid())
+  userId            String           @unique
+  employeeNumber    String           @unique @default(dbgenerated("('AGTE-EMP-'::text || CASE WHEN length(nextval('public.platform_employee_number_seq'::regclass)::text) < 6 THEN lpad(currval('public.platform_employee_number_seq'::regclass)::text, 6, '0'::text) ELSE currval('public.platform_employee_number_seq'::regclass)::text END)"))
+  firstNameSnapshot String
+  lastNameSnapshot  String
+  emailSnapshot     String
+  department        String
+  jobTitle          String
+  status            EmploymentStatus @default(ACTIVE)
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  user               User                         @relation(fields: [userId], references: [id], onDelete: Restrict)
+  employmentHistory  EmploymentHistory[]
+  foundedPlatform    PlatformConfiguration?       @relation("PlatformFounder")
+  appointments       PlatformAppointment[]
+  appointmentsMade   PlatformAppointment[]        @relation("AppointmentAuthority")
+  appointmentHistory PlatformAppointmentHistory[] @relation("AppointmentHistoryActor")
+}
+
+model EmploymentHistory {
+  id         String               @id @default(uuid())
+  employeeId String
+  changeType EmploymentChangeType
+
+  // Employee identity at the time of the change
+  employeeNumberSnapshot String
+  firstNameSnapshot      String
+  lastNameSnapshot       String
+  emailSnapshot          String
+
+  // Previous and resulting employment details
+  previousStatus     EmploymentStatus?
+  newStatus          EmploymentStatus
+  previousDepartment String?
+  newDepartment      String
+  previousJobTitle   String?
+  newJobTitle        String
+
+  // Person who authorized or performed the change
+  performedByNameSnapshot           String
+  performedByEmailSnapshot          String
+  performedByEmployeeNumberSnapshot String?
+
+  reason    String
+  createdAt DateTime @default(now())
+
+  employee PlatformEmployee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+}
+
+enum PlatformAppointmentStatus {
+  ACTIVE
+  REVOKED
+}
+
+enum PlatformAppointmentAction {
+  APPOINTED
+  REVOKED
+}
+
+model PlatformRole {
+  id          String   @id @default(uuid())
+  code        String   @unique
+  name        String
+  description String?
+  createdAt   DateTime @default(now())
+
+  appointments PlatformAppointment[]
+}
+
+model PlatformAppointment {
+  id                    String                    @id @default(uuid())
+  employeeId            String
+  platformRoleId        String
+  appointedByEmployeeId String
+  status                PlatformAppointmentStatus @default(ACTIVE)
+  appointedAt           DateTime                  @default(now())
+  revokedAt             DateTime?
+  createdAt             DateTime                  @default(now())
+  updatedAt             DateTime                  @updatedAt
+
+  employee     PlatformEmployee             @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  platformRole PlatformRole                 @relation(fields: [platformRoleId], references: [id], onDelete: Restrict)
+  appointedBy  PlatformEmployee             @relation("AppointmentAuthority", fields: [appointedByEmployeeId], references: [id], onDelete: Restrict)
+  history      PlatformAppointmentHistory[]
+
+  @@index([employeeId, status])
+  @@index([platformRoleId, status])
+}
+
+model PlatformAppointmentHistory {
+  id              String                    @id @default(uuid())
+  appointmentId   String
+  action          PlatformAppointmentAction
+  actorEmployeeId String
+  reason          String
+  createdAt       DateTime                  @default(now())
+
+  appointment PlatformAppointment @relation(fields: [appointmentId], references: [id], onDelete: Restrict)
+  actor       PlatformEmployee    @relation("AppointmentHistoryActor", fields: [actorEmployeeId], references: [id], onDelete: Restrict)
+
+  @@index([appointmentId, createdAt])
 }
