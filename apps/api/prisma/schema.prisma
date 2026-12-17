@@ -199,8 +199,8 @@ model PlatformConfiguration {
 
 model PlatformEmployee {
   id                String           @id @default(uuid())
-  userId            String?          @unique
-  employeeNumber    String           @unique
+  userId            String           @unique
+  employeeNumber    String           @unique @default(dbgenerated("('AGTE-EMP-'::text || CASE WHEN length(nextval('public.platform_employee_number_seq'::regclass)::text) < 6 THEN lpad(currval('public.platform_employee_number_seq'::regclass)::text, 6, '0'::text) ELSE currval('public.platform_employee_number_seq'::regclass)::text END)"))
   firstNameSnapshot String
   lastNameSnapshot  String
   emailSnapshot     String
@@ -210,7 +210,7 @@ model PlatformEmployee {
   createdAt         DateTime         @default(now())
   updatedAt         DateTime         @updatedAt
 
-  user               User?                        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  user               User                         @relation(fields: [userId], references: [id], onDelete: Restrict)
   employmentHistory  EmploymentHistory[]
   foundedPlatform    PlatformConfiguration?       @relation("PlatformFounder")
   appointments       PlatformAppointment[]

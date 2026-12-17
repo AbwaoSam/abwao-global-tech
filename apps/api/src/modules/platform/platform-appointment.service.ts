@@ -1,6 +1,7 @@
 import prisma from "../../config/prisma";
 import type { Prisma } from "../../generated/prisma/client";
 import { AppError } from "../../common/errors/app-error";
+import { acquireMembershipMutationLock } from "../organizations/membership-mutation-lock";
 
 type TransactionClient = Prisma.TransactionClient;
 
@@ -37,6 +38,61 @@ const lockEmployees = async (
   return employees;
 };
 
+type LockedUser = {
+  id: string;
+  isActive: boolean;
+  emailVerified: boolean;
+};
+
+const lockUsers = async (
+  tx: TransactionClient,
+  userIds: string[],
+): Promise<Map<string, LockedUser>> => {
+  const uniqueIds = [...new Set(userIds)].sort();
+  const users = new Map<string, LockedUser>();
+
+  for (const userId of uniqueIds) {
+    const rows = await tx.$queryRaw<LockedUser[]>`
+      SELECT "id", "isActive", "emailVerified"
+      FROM "User"
+      WHERE "id" = ${userId}
+      FOR UPDATE
+    `;
+
+    if (rows.length === 1) {
+      users.set(userId, rows[0]);
+    }
+  }
+
+  return users;
+};
+
+const lockOfficialMemberships = async (
+  tx: TransactionClient,
+  organizationId: string,
+  userIds: string[],
+): Promise<Set<string>> => {
+  const uniqueIds = [...new Set(userIds)].sort();
+  const memberships = new Set<string>();
+
+  for (const userId of uniqueIds) {
+    const rows = await tx.$queryRaw<{ userId: string }[]>`
+      SELECT "userId"
+      FROM "Membership"
+      WHERE
+        "organizationId" = ${organizationId}
+        AND "userId" = ${userId}
+      FOR UPDATE
+    `;
+
+    if (rows.length > 0) {
+      memberships.add(userId);
+    }
+  }
+
+  return memberships;
+};
+
 const assertFounderAuthority = async (
   tx: TransactionClient,
   employeeId: string,
@@ -62,6 +118,81 @@ export const createPlatformAppointment = async (
   const normalizedReason = requireReason(reason);
 
   return prisma.$transaction(async (tx) => {
+    await acquireMembershipMutationLock(tx);
+
+    const employeeLinks = await tx.platformEmployee.findMany({
+      where: {
+        id: { in: [...new Set([actorEmployeeId, targetEmployeeId])] },
+      },
+      select: { id: true, userId: true },
+    });
+
+    const employeeUserIds = new Map(
+      employeeLinks.map((employee) => [employee.id, employee.userId]),
+    );
+
+    if (!employeeUserIds.has(actorEmployeeId)) {
+      throw new AppError("Acting platform employee not found", 404);
+    }
+
+    if (!employeeUserIds.has(targetEmployeeId)) {
+      throw new AppError("Target platform employee not found", 404);
+    }
+
+    const configuration = await tx.platformConfiguration.findUnique({
+      where: { id: "platform" },
+      select: { operatorOrganizationId: true },
+    });
+
+    if (!configuration) {
+      throw new AppError("Platform configuration not found", 500);
+    }
+
+    const organizations = await tx.$queryRaw<
+      { id: string; archivedAt: Date | null }[]
+    >`
+      SELECT "id", "archivedAt"
+      FROM "Organization"
+      WHERE "id" = ${configuration.operatorOrganizationId}
+      FOR UPDATE
+    `;
+
+    if (organizations.length !== 1 || organizations[0].archivedAt !== null) {
+      throw new AppError("AGTE Official organization is unavailable", 409);
+    }
+
+    const actorUserId = employeeUserIds.get(actorEmployeeId)!;
+    const targetUserId = employeeUserIds.get(targetEmployeeId)!;
+    const userIds = [actorUserId, targetUserId];
+
+    const users = await lockUsers(tx, userIds);
+
+    for (const userId of new Set(userIds)) {
+      const user = users.get(userId);
+
+      if (!user || !user.isActive || !user.emailVerified) {
+        throw new AppError(
+          "Platform employees must have active, email-verified accounts",
+          409,
+        );
+      }
+    }
+
+    const memberships = await lockOfficialMemberships(
+      tx,
+      configuration.operatorOrganizationId,
+      userIds,
+    );
+
+    for (const userId of new Set(userIds)) {
+      if (!memberships.has(userId)) {
+        throw new AppError(
+          "Platform employees must be active members of AGTE Official",
+          409,
+        );
+      }
+    }
+
     const employees = await lockEmployees(tx, [
       actorEmployeeId,
       targetEmployeeId,
@@ -93,11 +224,7 @@ export const createPlatformAppointment = async (
 
     const role = await tx.platformRole.findUnique({
       where: { code: roleCode },
-      select: {
-        id: true,
-        code: true,
-        name: true,
-      },
+      select: { id: true, code: true, name: true },
     });
 
     if (!role) {
@@ -121,10 +248,7 @@ export const createPlatformAppointment = async (
       },
     });
 
-    return {
-      appointment,
-      role,
-    };
+    return { appointment, role };
   });
 };
 

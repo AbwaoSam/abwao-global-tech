@@ -22,3 +22,10 @@ export const listEmployeeAppointmentsSchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(20),
   status: z.enum(["ACTIVE", "REVOKED"]).optional(),
 });
+
+export const createPlatformEmployeeSchema = z.object({
+  userId: z.string().uuid(),
+  department: z.string().trim().min(1).max(100),
+  jobTitle: z.string().trim().min(1).max(150),
+  reason: z.string().trim().min(1).max(1000),
+});

@@ -2,6 +2,7 @@ import type { Request, Response, NextFunction } from "express";
 import prisma from "../../config/prisma";
 import { AppError } from "../../common/errors/app-error";
 import {
+  createPlatformEmployee,
   changePlatformEmployeeStatus,
   listPlatformEmployees,
   getPlatformEmployee,
@@ -9,6 +10,7 @@ import {
   listPlatformEmployeeAppointments,
 } from "./platform-employee.service";
 import {
+  createPlatformEmployeeSchema,
   changePlatformEmployeeStatusSchema,
   listPlatformEmployeesSchema,
   platformEmployeeParamsSchema,
@@ -26,6 +28,31 @@ const getActingEmployeeId = async (userId: string): Promise<string> => {
   }
 
   return employee.id;
+};
+
+export const createPlatformEmployeeController = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const input = createPlatformEmployeeSchema.parse(req.body);
+    const actorEmployeeId = await getActingEmployeeId(req.user!.id);
+
+    const employee = await createPlatformEmployee(
+      actorEmployeeId,
+      req.user!.id,
+      input,
+    );
+
+    return res.status(201).json({
+      success: true,
+      message: "Platform employee created successfully",
+      data: employee,
+    });
+  } catch (error) {
+    next(error);
+  }
 };
 
 export const changePlatformEmployeeStatusController = async (

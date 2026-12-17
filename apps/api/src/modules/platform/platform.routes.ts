@@ -5,6 +5,7 @@ import {
   revokePlatformAppointmentController,
 } from "./platform-appointment.controller";
 import {
+  createPlatformEmployeeController,
   changePlatformEmployeeStatusController,
   listPlatformEmployeesController,
   getPlatformEmployeeController,
@@ -15,6 +16,8 @@ import {
 const router = Router();
 
 router.use(authenticate);
+
+router.post("/employees", createPlatformEmployeeController);
 
 router.post("/appointments", createPlatformAppointmentController);
 

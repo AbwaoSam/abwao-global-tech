@@ -1,6 +1,7 @@
 import prisma from "../../config/prisma";
 import type { Prisma } from "../../generated/prisma/client";
 import { AppError } from "../../common/errors/app-error";
+import { acquireMembershipMutationLock } from "../organizations/membership-mutation-lock";
 
 type TransactionClient = Prisma.TransactionClient;
 
@@ -49,6 +50,70 @@ const lockEmployees = async (
   return employees;
 };
 
+type LockedUser = {
+  id: string;
+  firstName: string;
+  lastName: string;
+  email: string;
+  emailVerified: boolean;
+  isActive: boolean;
+};
+
+const lockUsers = async (
+  tx: TransactionClient,
+  userIds: string[],
+): Promise<Map<string, LockedUser>> => {
+  const uniqueIds = [...new Set(userIds)].sort();
+  const users = new Map<string, LockedUser>();
+
+  for (const userId of uniqueIds) {
+    const rows = await tx.$queryRaw<LockedUser[]>`
+      SELECT
+        "id",
+        "firstName",
+        "lastName",
+        "email",
+        "emailVerified",
+        "isActive"
+      FROM "User"
+      WHERE "id" = ${userId}
+      FOR UPDATE
+    `;
+
+    if (rows.length > 0) {
+      users.set(userId, rows[0]);
+    }
+  }
+
+  return users;
+};
+
+const lockMemberships = async (
+  tx: TransactionClient,
+  organizationId: string,
+  userIds: string[],
+): Promise<Set<string>> => {
+  const uniqueIds = [...new Set(userIds)].sort();
+  const memberships = new Set<string>();
+
+  for (const userId of uniqueIds) {
+    const rows = await tx.$queryRaw<{ userId: string }[]>`
+      SELECT "userId"
+      FROM "Membership"
+      WHERE
+        "organizationId" = ${organizationId}
+        AND "userId" = ${userId}
+      FOR UPDATE
+    `;
+
+    if (rows.length > 0) {
+      memberships.add(userId);
+    }
+  }
+
+  return memberships;
+};
+
 const assertFounderAuthority = async (
   tx: TransactionClient,
   employeeId: string,
@@ -59,10 +124,186 @@ const assertFounderAuthority = async (
 
   if (!result[0]?.isFounder) {
     throw new AppError(
-      "Only the platform founder can change employee status.",
+      "Only the platform founder can perform this action.",
       403,
     );
   }
+};
+
+export const createPlatformEmployee = async (
+  actorEmployeeId: string,
+  actorUserId: string,
+  input: {
+    userId: string;
+    department: string;
+    jobTitle: string;
+    reason: string;
+  },
+) => {
+  const normalizedReason = requireReason(input.reason);
+
+  return prisma.$transaction(async (tx) => {
+    // 1. Serialize membership mutations.
+    await acquireMembershipMutationLock(tx);
+
+    // 2. Resolve and lock the AGTE Official organization.
+    const configuration = await tx.platformConfiguration.findUnique({
+      where: { id: "platform" },
+      select: { operatorOrganizationId: true },
+    });
+
+    if (!configuration) {
+      throw new AppError("Platform configuration was not found.", 500);
+    }
+
+    const organizationRows = await tx.$queryRaw<
+      { id: string; archivedAt: Date | null }[]
+    >`
+      SELECT "id", "archivedAt"
+      FROM "Organization"
+      WHERE "id" = ${configuration.operatorOrganizationId}
+      FOR UPDATE
+    `;
+
+    const organization = organizationRows[0];
+
+    if (!organization || organization.archivedAt !== null) {
+      throw new AppError("The AGTE Official organization is unavailable.", 409);
+    }
+
+    // 3. Lock actor and candidate User rows in sorted order.
+    const lockedUsers = await lockUsers(tx, [actorUserId, input.userId]);
+
+    const actorUser = lockedUsers.get(actorUserId);
+    const candidate = lockedUsers.get(input.userId);
+
+    if (!actorUser || !actorUser.isActive || !actorUser.emailVerified) {
+      throw new AppError("Active, verified founder account required.", 403);
+    }
+
+    if (!candidate) {
+      throw new AppError("Candidate user account was not found.", 404);
+    }
+
+    if (!candidate.isActive || !candidate.emailVerified) {
+      throw new AppError(
+        "The candidate must have an active, email-verified account.",
+        409,
+      );
+    }
+
+    // 4. Lock both Membership rows in sorted order.
+    const memberships = await lockMemberships(tx, organization.id, [
+      actorUserId,
+      input.userId,
+    ]);
+
+    if (!memberships.has(actorUserId)) {
+      throw new AppError(
+        "The founder must be an active member of AGTE Official.",
+        403,
+      );
+    }
+
+    if (!memberships.has(input.userId)) {
+      throw new AppError(
+        "The candidate must first become an active member of AGTE Official.",
+        409,
+      );
+    }
+
+    // 5. Lock and verify the acting employee.
+    const lockedEmployees = await lockEmployees(tx, [actorEmployeeId]);
+    const actor = lockedEmployees.get(actorEmployeeId);
+
+    if (!actor || actor.status !== "ACTIVE") {
+      throw new AppError("Active founder employment required.", 403);
+    }
+
+    const actingEmployee = await tx.platformEmployee.findUnique({
+      where: { id: actorEmployeeId },
+      select: {
+        userId: true,
+        employeeNumber: true,
+        firstNameSnapshot: true,
+        lastNameSnapshot: true,
+        emailSnapshot: true,
+      },
+    });
+
+    if (!actingEmployee || actingEmployee.userId !== actorUserId) {
+      throw new AppError("Invalid acting employee account.", 403);
+    }
+
+    await assertFounderAuthority(tx, actorEmployeeId);
+
+    // 6. Reject duplicate employee registration.
+    const existingEmployee = await tx.platformEmployee.findUnique({
+      where: { userId: input.userId },
+      select: { id: true },
+    });
+
+    if (existingEmployee) {
+      throw new AppError(
+        "This user is already registered as a platform employee.",
+        409,
+      );
+    }
+
+    // 7. Create employee and initial employment history atomically.
+    const employee = await tx.platformEmployee.create({
+      data: {
+        userId: candidate.id,
+        firstNameSnapshot: candidate.firstName,
+        lastNameSnapshot: candidate.lastName,
+        emailSnapshot: candidate.email,
+        department: input.department,
+        jobTitle: input.jobTitle,
+        status: "ACTIVE",
+      },
+      select: {
+        id: true,
+        userId: true,
+        employeeNumber: true,
+        firstNameSnapshot: true,
+        lastNameSnapshot: true,
+        emailSnapshot: true,
+        department: true,
+        jobTitle: true,
+        status: true,
+        createdAt: true,
+      },
+    });
+
+    await tx.employmentHistory.create({
+      data: {
+        employeeId: employee.id,
+        changeType: "HIRED",
+
+        employeeNumberSnapshot: employee.employeeNumber,
+        firstNameSnapshot: employee.firstNameSnapshot,
+        lastNameSnapshot: employee.lastNameSnapshot,
+        emailSnapshot: employee.emailSnapshot,
+
+        previousStatus: null,
+        newStatus: "ACTIVE",
+
+        previousDepartment: null,
+        newDepartment: employee.department,
+
+        previousJobTitle: null,
+        newJobTitle: employee.jobTitle,
+
+        performedByNameSnapshot: `${actingEmployee.firstNameSnapshot} ${actingEmployee.lastNameSnapshot}`,
+        performedByEmailSnapshot: actingEmployee.emailSnapshot,
+        performedByEmployeeNumberSnapshot: actingEmployee.employeeNumber,
+
+        reason: normalizedReason,
+      },
+    });
+
+    return employee;
+  });
 };
 
 export const changePlatformEmployeeStatus = async (
