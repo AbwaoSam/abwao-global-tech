@@ -200,6 +200,14 @@ export const createOrganizationInvitation = async (
         );
       }
 
+      const platformConfiguration = await tx.platformConfiguration.findUnique({
+        where: { id: "platform" },
+        select: { operatorOrganizationId: true },
+      });
+
+      const isOfficialOrganization =
+        platformConfiguration?.operatorOrganizationId === organizationId;
+
       const invitedUser = await tx.user.findUnique({
         where: { email },
         select: { id: true },
@@ -252,7 +260,45 @@ export const createOrganizationInvitation = async (
         throw new AppError("You are not a member of this organization", 403);
       }
 
-      if (inviterMembership.role === "MEMBER") {
+      let isActiveHrEmployee = false;
+
+      if (isOfficialOrganization) {
+        const employeeRows = await tx.$queryRaw<
+          { id: string; status: string; department: string }[]
+        >`
+    SELECT "id", "status"::text AS "status", "department"
+    FROM "PlatformEmployee"
+    WHERE "userId" = ${invitedById}
+    FOR UPDATE
+  `;
+
+        const employee = employeeRows[0];
+
+        if (
+          employee &&
+          ["HR", "HUMAN RESOURCES"].includes(
+            employee.department.trim().toUpperCase(),
+          )
+        ) {
+          if (employee.status !== "ACTIVE") {
+            throw new AppError(
+              "Only active HR employees can send official invitations.",
+              403,
+            );
+          }
+
+          isActiveHrEmployee = true;
+
+          if (data.role !== "MEMBER") {
+            throw new AppError(
+              "HR employees can only invite members to AGTE Official.",
+              403,
+            );
+          }
+        }
+      }
+
+      if (inviterMembership.role === "MEMBER" && !isActiveHrEmployee) {
         throw new AppError(
           "Members are not allowed to invite other users",
           403,
