@@ -130,3 +130,149 @@ export const createOrganization = async (
     return organization;
   });
 };
+
+const setOrganizationArchiveState = async (
+  organizationId: string,
+  actorUserId: string,
+  action: "ARCHIVE" | "RESTORE",
+) => {
+  return prisma.$transaction(async (tx) => {
+    await acquireMembershipMutationLock(tx);
+
+    const lockedOrganizations = await tx.$queryRaw<{ id: string }[]>`
+      SELECT "id"
+      FROM "Organization"
+      WHERE "id" = ${organizationId}
+      FOR UPDATE
+    `;
+
+    if (lockedOrganizations.length === 0) {
+      throw new AppError("Organization not found", 404);
+    }
+
+    const organization = await tx.organization.findUnique({
+      where: { id: organizationId },
+      select: {
+        id: true,
+        name: true,
+        archivedAt: true,
+      },
+    });
+
+    if (!organization) {
+      throw new AppError("Organization not found", 404);
+    }
+
+    const platformConfiguration = await tx.platformConfiguration.findUnique({
+      where: { id: "platform" },
+      select: { operatorOrganizationId: true },
+    });
+
+    if (platformConfiguration?.operatorOrganizationId === organizationId) {
+      throw new AppError(
+        "AGTE Official cannot be archived or restored through organization owner actions",
+        403,
+      );
+    }
+
+    const lockedUsers = await tx.$queryRaw<{ id: string }[]>`
+      SELECT "id"
+      FROM "User"
+      WHERE "id" = ${actorUserId}
+      FOR UPDATE
+    `;
+
+    if (lockedUsers.length === 0) {
+      throw new AppError("Your account is not authorized", 403);
+    }
+
+    await tx.$queryRaw`
+      SELECT "id"
+      FROM "Membership"
+      WHERE "organizationId" = ${organizationId}
+        AND "userId" = ${actorUserId}
+      FOR UPDATE
+    `;
+
+    const ownerMembership = await tx.membership.findUnique({
+      where: {
+        userId_organizationId: {
+          userId: actorUserId,
+          organizationId,
+        },
+      },
+      select: {
+        role: true,
+        user: {
+          select: {
+            firstName: true,
+            lastName: true,
+            isActive: true,
+          },
+        },
+      },
+    });
+
+    if (!ownerMembership || ownerMembership.role !== "OWNER") {
+      throw new AppError(
+        "Only the organization owner can perform this action",
+        403,
+      );
+    }
+
+    if (!ownerMembership.user.isActive) {
+      throw new AppError("Your account must be active", 403);
+    }
+
+    if (action === "ARCHIVE" && organization.archivedAt) {
+      throw new AppError("Organization is already archived", 409);
+    }
+
+    if (action === "RESTORE" && !organization.archivedAt) {
+      throw new AppError("Organization is not archived", 409);
+    }
+
+    const updatedOrganization = await tx.organization.update({
+      where: { id: organizationId },
+      data: {
+        archivedAt: action === "ARCHIVE" ? new Date() : null,
+      },
+      select: {
+        id: true,
+        name: true,
+        description: true,
+        createdAt: true,
+        updatedAt: true,
+        archivedAt: true,
+      },
+    });
+
+    const auditLog = await createOrganizationAuditLog(tx, {
+      organizationId,
+      actorUserId,
+      actorNameSnapshot: `${ownerMembership.user.firstName} ${ownerMembership.user.lastName}`,
+      eventType:
+        action === "ARCHIVE"
+          ? AUDIT_EVENTS.ORGANIZATION_ARCHIVED
+          : AUDIT_EVENTS.ORGANIZATION_RESTORED,
+      details: {
+        organizationName: organization.name,
+      },
+    });
+
+    return {
+      organization: updatedOrganization,
+      auditLog,
+    };
+  });
+};
+
+export const archiveOrganization = (
+  organizationId: string,
+  actorUserId: string,
+) => setOrganizationArchiveState(organizationId, actorUserId, "ARCHIVE");
+
+export const restoreOrganization = (
+  organizationId: string,
+  actorUserId: string,
+) => setOrganizationArchiveState(organizationId, actorUserId, "RESTORE");

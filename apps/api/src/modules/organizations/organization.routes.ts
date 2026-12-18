@@ -11,6 +11,8 @@ import {
   createOrganizationInvitationController,
   acceptOrganizationInvitationController,
   revokeOrganizationInvitationController,
+  archiveOrganizationController,
+  restoreOrganizationController,
 } from "./organization.controller";
 
 const router = Router();
@@ -52,6 +54,16 @@ router.post("/invitations/accept", acceptOrganizationInvitationController);
 router.post(
   "/organizations/:organizationId/invitations/:invitationId/revoke",
   revokeOrganizationInvitationController,
+);
+
+router.post(
+  "/organizations/:organizationId/archive",
+  archiveOrganizationController,
+);
+
+router.post(
+  "/organizations/:organizationId/restore",
+  restoreOrganizationController,
 );
 
 export default router;
