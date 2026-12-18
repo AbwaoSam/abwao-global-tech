@@ -1,6 +1,9 @@
 import type { Request, Response, NextFunction } from "express";
-
-import { createOrganization } from "./organization.service";
+import {
+  createOrganization,
+  archiveOrganization,
+  restoreOrganization,
+} from "./organization.service";
 import {
   changeOrganizationMemberRole,
   removeOrganizationMember,
@@ -209,6 +212,46 @@ export const revokeOrganizationInvitationController = async (
     return res.status(200).json({
       success: true,
       message: "Organization invitation revoked successfully.",
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const archiveOrganizationController = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const { organizationId } = organizationParamsSchema.parse(req.params);
+
+    const result = await archiveOrganization(organizationId, req.user!.id);
+
+    return res.status(200).json({
+      success: true,
+      message: "Organization archived successfully",
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const restoreOrganizationController = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const { organizationId } = organizationParamsSchema.parse(req.params);
+
+    const result = await restoreOrganization(organizationId, req.user!.id);
+
+    return res.status(200).json({
+      success: true,
+      message: "Organization restored successfully",
       data: result,
     });
   } catch (error) {
