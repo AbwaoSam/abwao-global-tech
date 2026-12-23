@@ -8,7 +8,7 @@ export const errorMiddleware = (
   error: unknown,
   req: Request,
   res: Response,
-  _next: NextFunction
+  _next: NextFunction,
 ) => {
   // Operational application errors
   if (error instanceof AppError) {
@@ -19,7 +19,7 @@ export const errorMiddleware = (
         statusCode: error.statusCode,
         message: error.message,
       },
-      "Application error"
+      "Application error",
     );
 
     return res.status(error.statusCode).json({
@@ -36,7 +36,7 @@ export const errorMiddleware = (
         url: req.originalUrl,
         issues: error.issues,
       },
-      "Request validation failed"
+      "Request validation failed",
     );
 
     return res.status(400).json({
@@ -56,7 +56,7 @@ export const errorMiddleware = (
   ) {
     logger.warn(
       { method: req.method, url: req.originalUrl, code: error.code },
-      "Database unique constraint violation"
+      "Database unique constraint violation",
     );
 
     return res.status(409).json({
@@ -72,7 +72,7 @@ export const errorMiddleware = (
   ) {
     logger.warn(
       { method: req.method, url: req.originalUrl, code: error.code },
-      "Requested database record not found"
+      "Requested database record not found",
     );
 
     return res.status(404).json({
@@ -90,7 +90,7 @@ export const errorMiddleware = (
   ) {
     logger.warn(
       { method: req.method, url: req.originalUrl },
-      "Malformed JSON request body"
+      "Malformed JSON request body",
     );
 
     return res.status(400).json({
@@ -106,7 +106,7 @@ export const errorMiddleware = (
       method: req.method,
       url: req.originalUrl,
     },
-    "Unexpected API error"
+    "Unexpected API error",
   );
 
   return res.status(500).json({

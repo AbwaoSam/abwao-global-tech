@@ -13,5 +13,4 @@ export const AUDIT_EVENTS = {
   RECORD_RETENTION_DELETED: "RECORD_RETENTION_DELETED",
 } as const;
 
-export type AuditEventType =
-  (typeof AUDIT_EVENTS)[keyof typeof AUDIT_EVENTS];
+export type AuditEventType = (typeof AUDIT_EVENTS)[keyof typeof AUDIT_EVENTS];

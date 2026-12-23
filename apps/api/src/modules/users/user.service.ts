@@ -112,7 +112,7 @@ export const getUserProfile = async (userId: string) => {
 
 export const updateUserProfile = async (
   userId: string,
-  data: UpdateProfileInput
+  data: UpdateProfileInput,
 ) => {
   return prisma.user.update({
     where: { id: userId },

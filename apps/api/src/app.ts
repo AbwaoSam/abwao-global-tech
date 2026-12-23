@@ -21,15 +21,17 @@ app.use(
         };
       },
     },
-  })
+  }),
 );
 
 app.use(helmet());
 
-app.use(cors({
-  origin: "http://localhost:5173",
-  credentials: true,
-}));
+app.use(
+  cors({
+    origin: "http://localhost:5173",
+    credentials: true,
+  }),
+);
 
 app.use(express.json());
 
@@ -54,10 +56,7 @@ app.get("/api/health/database", async (_req, res) => {
       database: "PostgreSQL",
     });
   } catch (error) {
-    logger.error(
-      { err: error },
-      "Database health check failed"
-    );
+    logger.error({ err: error }, "Database health check failed");
 
     res.status(500).json({
       success: false,

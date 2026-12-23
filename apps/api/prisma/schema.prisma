@@ -66,6 +66,8 @@ model Organization {
   memberships           Membership[]
   invitations           OrganizationInvitation[]
   platformConfiguration PlatformConfiguration?
+  suspendedAt           DateTime?
+  enforcementCases      OrganizationEnforcementCase[]
 }
 
 model Membership {
@@ -210,12 +212,17 @@ model PlatformEmployee {
   createdAt         DateTime         @default(now())
   updatedAt         DateTime         @updatedAt
 
-  user               User                         @relation(fields: [userId], references: [id], onDelete: Restrict)
-  employmentHistory  EmploymentHistory[]
-  foundedPlatform    PlatformConfiguration?       @relation("PlatformFounder")
-  appointments       PlatformAppointment[]
-  appointmentsMade   PlatformAppointment[]        @relation("AppointmentAuthority")
-  appointmentHistory PlatformAppointmentHistory[] @relation("AppointmentHistoryActor")
+  user                      User                           @relation(fields: [userId], references: [id], onDelete: Restrict)
+  employmentHistory         EmploymentHistory[]
+  foundedPlatform           PlatformConfiguration?         @relation("PlatformFounder")
+  appointments              PlatformAppointment[]
+  appointmentsMade          PlatformAppointment[]          @relation("AppointmentAuthority")
+  appointmentHistory        PlatformAppointmentHistory[]   @relation("AppointmentHistoryActor")
+  enforcementCasesInitiated OrganizationEnforcementCase[]  @relation("EnforcementCaseInitiator")
+  enforcementCasesAssigned  OrganizationEnforcementCase[]  @relation("EnforcementCaseAssignee")
+  enforcementCasesApproved  OrganizationEnforcementCase[]  @relation("EnforcementCaseApprover")
+  enforcementEvents         OrganizationEnforcementEvent[] @relation("EnforcementEventActor")
+  enforcementCasesReviewed  OrganizationEnforcementCase[]  @relation("EnforcementCaseEmergencyReviewer")
 }
 
 model EmploymentHistory {
@@ -300,4 +307,92 @@ model PlatformAppointmentHistory {
   actor       PlatformEmployee    @relation("AppointmentHistoryActor", fields: [actorEmployeeId], references: [id], onDelete: Restrict)
 
   @@index([appointmentId, createdAt])
+}
+
+enum OrganizationEnforcementCaseType {
+  DISCIPLINARY_ABUSE
+  DISCIPLINARY_COMPLIANCE
+  EMERGENCY_SECURITY
+}
+
+enum OrganizationEnforcementCaseStatus {
+  PENDING_APPROVAL
+  ACTIVE
+  LIFTED
+  DISMISSED
+  TERMINATION_REVIEW
+  TERMINATED
+}
+
+enum OrganizationEmergencyReviewOutcome {
+  CONFIRMED
+  LIFTED
+  DISMISSED
+}
+
+model OrganizationEnforcementCase {
+  id             String                            @id @default(uuid())
+  organizationId String
+  caseType       OrganizationEnforcementCaseType
+  status         OrganizationEnforcementCaseStatus @default(PENDING_APPROVAL)
+
+  reason       String
+  evidenceRefs Json?
+
+  initiatedByEmployeeId   String
+  assignedOwnerEmployeeId String
+  approvedByEmployeeId    String?
+
+  initiatedAt  DateTime  @default(now())
+  approvedAt   DateTime?
+  startedAt    DateTime?
+  endsAt       DateTime?
+  nextReviewAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  emergencyReviewDueAt          DateTime?
+  emergencyReviewedAt           DateTime?
+  emergencyReviewedByEmployeeId String?
+  emergencyReviewOutcome        OrganizationEmergencyReviewOutcome?
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  initiatedBy         PlatformEmployee  @relation("EnforcementCaseInitiator", fields: [initiatedByEmployeeId], references: [id], onDelete: Restrict)
+  assignedOwner       PlatformEmployee  @relation("EnforcementCaseAssignee", fields: [assignedOwnerEmployeeId], references: [id], onDelete: Restrict)
+  approvedBy          PlatformEmployee? @relation("EnforcementCaseApprover", fields: [approvedByEmployeeId], references: [id], onDelete: Restrict)
+  emergencyReviewedBy PlatformEmployee? @relation("EnforcementCaseEmergencyReviewer", fields: [emergencyReviewedByEmployeeId], references: [id], onDelete: Restrict)
+
+  events OrganizationEnforcementEvent[]
+
+  @@index([organizationId, status])
+  @@index([status, nextReviewAt])
+  @@index([initiatedByEmployeeId])
+  @@index([assignedOwnerEmployeeId])
+  @@index([approvedByEmployeeId])
+  @@index([emergencyReviewDueAt])
+  @@index([emergencyReviewedByEmployeeId])
+}
+
+model OrganizationEnforcementEvent {
+  id        String @id @default(uuid())
+  caseId    String
+  eventType String
+
+  actorEmployeeId             String?
+  actorNameSnapshot           String?
+  actorEmployeeNumberSnapshot String?
+  authorityRoleSnapshot       String?
+
+  details Json?
+
+  createdAt DateTime @default(now())
+
+  enforcementCase OrganizationEnforcementCase @relation(fields: [caseId], references: [id], onDelete: Restrict)
+  actor           PlatformEmployee?           @relation("EnforcementEventActor", fields: [actorEmployeeId], references: [id], onDelete: Restrict)
+
+  @@index([caseId, createdAt])
+  @@index([actorEmployeeId, createdAt])
+  @@index([eventType, createdAt])
 }
