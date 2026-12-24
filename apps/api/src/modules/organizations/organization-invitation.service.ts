@@ -186,6 +186,7 @@ export const createOrganizationInvitation = async (
           id: true,
           name: true,
           archivedAt: true,
+          suspendedAt: true,
         },
       });
 
@@ -193,7 +194,7 @@ export const createOrganizationInvitation = async (
         throw new AppError("Organization not found", 404);
       }
 
-      if (organization.archivedAt) {
+      if (organization.archivedAt || organization.suspendedAt) {
         throw new AppError(
           "This organization is no longer accepting invitations",
           403,
@@ -541,6 +542,7 @@ export const acceptOrganizationInvitation = async (
               id: true,
               name: true,
               archivedAt: true,
+              suspendedAt: true,
             },
           },
         },
@@ -574,7 +576,10 @@ export const acceptOrganizationInvitation = async (
         } satisfies ServiceError;
       }
 
-      if (invitation.organization.archivedAt) {
+      if (
+        invitation.organization.archivedAt ||
+        invitation.organization.suspendedAt
+      ) {
         throw new AppError(
           "This organization is no longer accepting invitations",
           403,
