@@ -85,6 +85,7 @@ export const changeOrganizationMemberRole = async (
       select: {
         id: true,
         archivedAt: true,
+        suspendedAt: true,
       },
     });
 
@@ -92,9 +93,9 @@ export const changeOrganizationMemberRole = async (
       throw new AppError("Organization not found", 404);
     }
 
-    if (organization.archivedAt) {
+    if (organization.archivedAt || organization.suspendedAt) {
       throw new AppError(
-        "Membership management is unavailable for archived organizations",
+        "Membership management is unavailable for archived or suspended organizations",
         403,
       );
     }
@@ -249,6 +250,7 @@ const terminateOrganizationMembership = async (
       select: {
         id: true,
         archivedAt: true,
+        suspendedAt: true,
       },
     });
 
@@ -256,9 +258,9 @@ const terminateOrganizationMembership = async (
       throw new AppError("Organization not found", 404);
     }
 
-    if (organization.archivedAt) {
+    if (organization.archivedAt || organization.suspendedAt) {
       throw new AppError(
-        "Membership management is unavailable for archived organizations",
+        "Membership management is unavailable for archived or suspended organizations",
         403,
       );
     }
@@ -485,6 +487,7 @@ export const transferOrganizationOwnership = async (
       select: {
         id: true,
         archivedAt: true,
+        suspendedAt: true,
       },
     });
 
@@ -492,9 +495,9 @@ export const transferOrganizationOwnership = async (
       throw new AppError("Organization not found", 404);
     }
 
-    if (organization.archivedAt) {
+    if (organization.archivedAt || organization.suspendedAt) {
       throw new AppError(
-        "Membership operations are unavailable for archived organizations",
+        "Membership operations are unavailable for archived or suspended organizations",
         403,
       );
     }

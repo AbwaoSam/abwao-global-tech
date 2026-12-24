@@ -19,6 +19,22 @@ import {
 import { createOrganizationSchema } from "./organization.schema";
 import { changeMembershipRoleSchema } from "./organization-membership.schema";
 import { createOrganizationInvitationSchema } from "./organization-invitation.schema";
+import {
+  createOrganizationEnforcementCase,
+  approveOrganizationEnforcementCase,
+  reviewEmergencyOrganizationEnforcementCase,
+  reassignOrganizationEnforcementCase,
+  resolveOrganizationEnforcementCase,
+} from "./organization-enforcement.service";
+
+import {
+  createOrganizationEnforcementCaseSchema,
+  reviewEmergencyOrganizationEnforcementCaseSchema,
+  reassignOrganizationEnforcementCaseSchema,
+  resolveOrganizationEnforcementCaseSchema,
+} from "./organization-enforcement.schema";
+
+import { organizationEnforcementCaseParamsSchema } from "./organization-http.schema";
 
 import {
   organizationParamsSchema,
@@ -252,6 +268,140 @@ export const restoreOrganizationController = async (
     return res.status(200).json({
       success: true,
       message: "Organization restored successfully",
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const createOrganizationEnforcementCaseController = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const { organizationId } = organizationParamsSchema.parse(req.params);
+    const data = createOrganizationEnforcementCaseSchema.parse(req.body);
+
+    const result = await createOrganizationEnforcementCase(
+      organizationId,
+      req.user!.id,
+      data,
+    );
+
+    return res.status(201).json({
+      success: true,
+      message: "Organization enforcement case created successfully.",
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const approveOrganizationEnforcementCaseController = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const { caseId } = organizationEnforcementCaseParamsSchema.parse(
+      req.params,
+    );
+
+    const result = await approveOrganizationEnforcementCase(
+      caseId,
+      req.user!.id,
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: "Organization enforcement case approved successfully.",
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const reviewEmergencyOrganizationEnforcementCaseController = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const { caseId } = organizationEnforcementCaseParamsSchema.parse(
+      req.params,
+    );
+
+    const { outcome } = reviewEmergencyOrganizationEnforcementCaseSchema.parse(
+      req.body,
+    );
+
+    const result = await reviewEmergencyOrganizationEnforcementCase(
+      caseId,
+      req.user!.id,
+      outcome,
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: "Emergency enforcement case reviewed successfully.",
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const reassignOrganizationEnforcementCaseController = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const { caseId } = organizationEnforcementCaseParamsSchema.parse(
+      req.params,
+    );
+    const data = reassignOrganizationEnforcementCaseSchema.parse(req.body);
+
+    const result = await reassignOrganizationEnforcementCase(
+      caseId,
+      req.user!.id,
+      data,
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: "Organization enforcement case reassigned successfully.",
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const resolveOrganizationEnforcementCaseController = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const { caseId } = organizationEnforcementCaseParamsSchema.parse(
+      req.params,
+    );
+    const data = resolveOrganizationEnforcementCaseSchema.parse(req.body);
+
+    const result = await resolveOrganizationEnforcementCase(
+      caseId,
+      req.user!.id,
+      data,
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: "Organization enforcement case resolved successfully.",
       data: result,
     });
   } catch (error) {

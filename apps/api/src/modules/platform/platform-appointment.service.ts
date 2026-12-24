@@ -1,4 +1,4 @@
-import prisma from "../../config/prisma";
+import { getFounderPrisma } from "../../config/founder-prisma";
 import type { Prisma } from "../../generated/prisma/client";
 import { AppError } from "../../common/errors/app-error";
 import { acquireMembershipMutationLock } from "../organizations/membership-mutation-lock";
@@ -117,7 +117,9 @@ export const createPlatformAppointment = async (
 ) => {
   const normalizedReason = requireReason(reason);
 
-  return prisma.$transaction(async (tx) => {
+  const founderPrisma = getFounderPrisma();
+
+  return founderPrisma.$transaction(async (tx) => {
     await acquireMembershipMutationLock(tx);
 
     const employeeLinks = await tx.platformEmployee.findMany({
@@ -259,7 +261,9 @@ export const revokePlatformAppointment = async (
 ) => {
   const normalizedReason = requireReason(reason);
 
-  return prisma.$transaction(async (tx) => {
+  const founderPrisma = getFounderPrisma();
+
+  return founderPrisma.$transaction(async (tx) => {
     const employees = await lockEmployees(tx, [actorEmployeeId]);
     const actorStatus = employees.get(actorEmployeeId);
 

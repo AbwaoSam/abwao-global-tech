@@ -1,4 +1,3 @@
-
 import { createHash, randomBytes } from "node:crypto";
 import prisma from "../../config/prisma";
 import { AppError } from "../../common/errors/app-error";
@@ -17,7 +16,7 @@ const hashVerificationToken = (token: string): string => {
 
 export const createEmailVerificationToken = async (
   userId: string,
-  email: string
+  email: string,
 ): Promise<void> => {
   // Invalidate any previous unused verification tokens for this user.
   await prisma.emailVerificationToken.deleteMany({
@@ -30,9 +29,7 @@ export const createEmailVerificationToken = async (
   const token = generateVerificationToken();
   const tokenHash = hashVerificationToken(token);
 
-  const expiresAt = new Date(
-    Date.now() + TOKEN_EXPIRY_HOURS * 60 * 60 * 1000
-  );
+  const expiresAt = new Date(Date.now() + TOKEN_EXPIRY_HOURS * 60 * 60 * 1000);
 
   await prisma.emailVerificationToken.create({
     data: {
@@ -42,8 +39,7 @@ export const createEmailVerificationToken = async (
     },
   });
 
-  const verificationUrl =
-    `${process.env.API_BASE_URL}/api/v1/auth/verify-email?token=${token}`;
+  const verificationUrl = `${process.env.API_BASE_URL}/api/v1/auth/verify-email?token=${token}`;
 
   try {
     await sendVerificationEmail(email, verificationUrl);
@@ -54,11 +50,10 @@ export const createEmailVerificationToken = async (
 
     throw new AppError(
       "Unable to send verification email. Please try again later.",
-      503
+      503,
     );
   }
 };
-
 
 export const verifyEmailToken = async (token: string): Promise<void> => {
   if (!token || token.length !== TOKEN_BYTES * 2) {
@@ -67,10 +62,9 @@ export const verifyEmailToken = async (token: string): Promise<void> => {
 
   const tokenHash = hashVerificationToken(token);
 
-  const verificationToken =
-    await prisma.emailVerificationToken.findUnique({
-      where: { tokenHash },
-    });
+  const verificationToken = await prisma.emailVerificationToken.findUnique({
+    where: { tokenHash },
+  });
 
   if (!verificationToken) {
     throw new AppError("Invalid or expired verification link", 400);
@@ -108,9 +102,7 @@ export const verifyEmailToken = async (token: string): Promise<void> => {
   });
 };
 
-export const resendVerificationEmail = async (
-  email: string
-): Promise<void> => {
+export const resendVerificationEmail = async (email: string): Promise<void> => {
   const user = await prisma.user.findUnique({
     where: { email },
     select: {

@@ -5,6 +5,4 @@ export const createOrganizationSchema = z.object({
   description: z.string().trim().max(500).optional(),
 });
 
-export type CreateOrganizationInput = z.infer<
-  typeof createOrganizationSchema
->;
+export type CreateOrganizationInput = z.infer<typeof createOrganizationSchema>;

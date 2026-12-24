@@ -2,6 +2,7 @@ import prisma from "../../config/prisma";
 import type { Prisma } from "../../generated/prisma/client";
 import { AppError } from "../../common/errors/app-error";
 import { acquireMembershipMutationLock } from "../organizations/membership-mutation-lock";
+import { getFounderPrisma } from "../../config/founder-prisma";
 
 type TransactionClient = Prisma.TransactionClient;
 
@@ -142,7 +143,7 @@ export const createPlatformEmployee = async (
 ) => {
   const normalizedReason = requireReason(input.reason);
 
-  return prisma.$transaction(async (tx) => {
+  return getFounderPrisma().$transaction(async (tx) => {
     // 1. Serialize membership mutations.
     await acquireMembershipMutationLock(tx);
 
@@ -314,7 +315,7 @@ export const changePlatformEmployeeStatus = async (
 ) => {
   const normalizedReason = requireReason(reason);
 
-  return prisma.$transaction(async (tx) => {
+  return getFounderPrisma().$transaction(async (tx) => {
     const lockedEmployees = await lockEmployees(tx, [
       actorEmployeeId,
       targetEmployeeId,
@@ -509,6 +510,8 @@ export const listPlatformEmployees = async (
 ) => {
   await assertFounderAccess(actorEmployeeId);
 
+  const founderPrisma = getFounderPrisma();
+
   const { page, limit, status, department, search } = filters;
   const skip = (page - 1) * limit;
 
@@ -525,8 +528,8 @@ export const listPlatformEmployees = async (
     }),
   };
 
-  const [employees, total] = await prisma.$transaction([
-    prisma.platformEmployee.findMany({
+  const [employees, total] = await founderPrisma.$transaction([
+    founderPrisma.platformEmployee.findMany({
       where,
       skip,
       take: limit,
@@ -544,7 +547,7 @@ export const listPlatformEmployees = async (
         updatedAt: true,
       },
     }),
-    prisma.platformEmployee.count({ where }),
+    founderPrisma.platformEmployee.count({ where }),
   ]);
 
   return {
@@ -564,7 +567,9 @@ export const getPlatformEmployee = async (
 ) => {
   await assertFounderAccess(actorEmployeeId);
 
-  const employee = await prisma.platformEmployee.findUnique({
+  const founderPrisma = getFounderPrisma();
+
+  const employee = await founderPrisma.platformEmployee.findUnique({
     where: { id: targetEmployeeId },
     select: {
       id: true,
@@ -594,7 +599,9 @@ export const getPlatformEmployeeHistory = async (
 ) => {
   await assertFounderAccess(actorEmployeeId);
 
-  const employee = await prisma.platformEmployee.findUnique({
+  const founderPrisma = getFounderPrisma();
+
+  const employee = await founderPrisma.platformEmployee.findUnique({
     where: { id: targetEmployeeId },
     select: { id: true },
   });
@@ -603,7 +610,7 @@ export const getPlatformEmployeeHistory = async (
     throw new AppError("Platform employee not found.", 404);
   }
 
-  return prisma.employmentHistory.findMany({
+  return founderPrisma.employmentHistory.findMany({
     where: { employeeId: targetEmployeeId },
     orderBy: { createdAt: "desc" },
     include: {
@@ -627,7 +634,9 @@ export const listPlatformEmployeeAppointments = async (
 ) => {
   await assertFounderAccess(actorEmployeeId);
 
-  const employee = await prisma.platformEmployee.findUnique({
+  const founderPrisma = getFounderPrisma();
+
+  const employee = await founderPrisma.platformEmployee.findUnique({
     where: { id: targetEmployeeId },
     select: { id: true },
   });
@@ -644,8 +653,8 @@ export const listPlatformEmployeeAppointments = async (
     ...(status && { status }),
   };
 
-  const [appointments, total] = await prisma.$transaction([
-    prisma.platformAppointment.findMany({
+  const [appointments, total] = await founderPrisma.$transaction([
+    founderPrisma.platformAppointment.findMany({
       where,
       skip,
       take: limit,
@@ -681,7 +690,7 @@ export const listPlatformEmployeeAppointments = async (
         },
       },
     }),
-    prisma.platformAppointment.count({ where }),
+    founderPrisma.platformAppointment.count({ where }),
   ]);
 
   return {

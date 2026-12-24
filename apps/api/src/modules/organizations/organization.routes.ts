@@ -1,7 +1,5 @@
 import { Router } from "express";
-
 import { authenticate } from "../../common/middleware/auth.middleware";
-
 import {
   createOrganizationController,
   changeOrganizationMemberRoleController,
@@ -13,6 +11,11 @@ import {
   revokeOrganizationInvitationController,
   archiveOrganizationController,
   restoreOrganizationController,
+  createOrganizationEnforcementCaseController,
+  approveOrganizationEnforcementCaseController,
+  reviewEmergencyOrganizationEnforcementCaseController,
+  reassignOrganizationEnforcementCaseController,
+  resolveOrganizationEnforcementCaseController,
 } from "./organization.controller";
 
 const router = Router();
@@ -64,6 +67,31 @@ router.post(
 router.post(
   "/organizations/:organizationId/restore",
   restoreOrganizationController,
+);
+
+router.post(
+  "/organizations/:organizationId/enforcement-cases",
+  createOrganizationEnforcementCaseController,
+);
+
+router.post(
+  "/organizations/enforcement-cases/:caseId/approve",
+  approveOrganizationEnforcementCaseController,
+);
+
+router.post(
+  "/organizations/enforcement-cases/:caseId/emergency-review",
+  reviewEmergencyOrganizationEnforcementCaseController,
+);
+
+router.post(
+  "/organizations/enforcement-cases/:caseId/reassign",
+  reassignOrganizationEnforcementCaseController,
+);
+
+router.post(
+  "/organizations/enforcement-cases/:caseId/resolve",
+  resolveOrganizationEnforcementCaseController,
 );
 
 export default router;

@@ -15,6 +15,6 @@ router.post("/login", loginController);
 router.get("/verify-email", verifyEmailController);
 router.post("/resend-verification", resendVerificationController);
 router.post("/forgot-password", forgotPasswordController);
-router.post("/reset-password", resetPasswordController)
+router.post("/reset-password", resetPasswordController);
 
 export default router;

@@ -156,6 +156,7 @@ const setOrganizationArchiveState = async (
         id: true,
         name: true,
         archivedAt: true,
+        suspendedAt: true,
       },
     });
 
@@ -222,6 +223,13 @@ const setOrganizationArchiveState = async (
 
     if (!ownerMembership.user.isActive) {
       throw new AppError("Your account must be active", 403);
+    }
+
+    if (organization.suspendedAt) {
+      throw new AppError(
+        "Organization archive and restore actions are unavailable while the organization is suspended",
+        403,
+      );
     }
 
     if (action === "ARCHIVE" && organization.archivedAt) {

@@ -21,3 +21,7 @@ export const acceptOrganizationInvitationSchema = z.object({
 export const transferOrganizationOwnershipSchema = z.object({
   targetUserId: z.string().uuid(),
 });
+
+export const organizationEnforcementCaseParamsSchema = z.object({
+  caseId: z.string().uuid(),
+});
