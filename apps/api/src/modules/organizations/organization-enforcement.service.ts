@@ -33,23 +33,40 @@ const CASE_AUTHORIZATION: Record<
 
 const EMERGENCY_REVIEW_HOURS = 72;
 
+const lockNonTerminatedOrganization = async (
+  tx: Prisma.TransactionClient,
+  organizationId: string,
+) => {
+  const organizations = await tx.$queryRaw<
+    { id: string; terminatedAt: Date | null }[]
+  >`
+    SELECT "id", "terminatedAt"
+    FROM "Organization"
+    WHERE "id" = ${organizationId}
+    FOR UPDATE
+  `;
+
+  const organization = organizations[0];
+
+  if (!organization) {
+    throw new AppError("Organization not found.", 404);
+  }
+
+  if (organization.terminatedAt) {
+    throw new AppError(
+      "This organization has been permanently terminated.",
+      409,
+    );
+  }
+};
+
 export const createOrganizationEnforcementCase = async (
   organizationId: string,
   actorUserId: string,
   data: CreateOrganizationEnforcementCaseInput,
 ) => {
   return prisma.$transaction(async (tx) => {
-    // Lock the organization to serialize enforcement decisions.
-    const lockedOrganizations = await tx.$queryRaw<{ id: string }[]>`
-      SELECT "id"
-      FROM "Organization"
-      WHERE "id" = ${organizationId}
-      FOR UPDATE
-    `;
-
-    if (lockedOrganizations.length === 0) {
-      throw new AppError("Organization not found", 404);
-    }
+    await lockNonTerminatedOrganization(tx, organizationId);
 
     // The platform operator organization is exempt from enforcement.
     const platformConfiguration = await tx.platformConfiguration.findUnique({
@@ -179,16 +196,7 @@ export const approveOrganizationEnforcementCase = async (
     }
 
     // Lock the organization first to serialize enforcement decisions.
-    const lockedOrganizations = await tx.$queryRaw<{ id: string }[]>`
-      SELECT "id"
-      FROM "Organization"
-      WHERE "id" = ${existingCase.organizationId}
-      FOR UPDATE
-    `;
-
-    if (lockedOrganizations.length === 0) {
-      throw new AppError("Organization not found.", 404);
-    }
+    await lockNonTerminatedOrganization(tx, existingCase.organizationId);
 
     // Lock the case and recheck its current state.
     const lockedCases = await tx.$queryRaw<
@@ -320,16 +328,7 @@ export const reviewEmergencyOrganizationEnforcementCase = async (
     }
 
     // Always lock the organization before the case.
-    const lockedOrganizations = await tx.$queryRaw<{ id: string }[]>`
-      SELECT "id"
-      FROM "Organization"
-      WHERE "id" = ${existingCase.organizationId}
-      FOR UPDATE
-    `;
-
-    if (lockedOrganizations.length === 0) {
-      throw new AppError("Organization not found.", 404);
-    }
+    await lockNonTerminatedOrganization(tx, existingCase.organizationId);
 
     // Lock and retrieve the current case state.
     const lockedCases = await tx.$queryRaw<
@@ -497,16 +496,7 @@ export const reassignOrganizationEnforcementCase = async (
       throw new AppError("Enforcement case not found.", 404);
     }
 
-    const lockedOrganizations = await tx.$queryRaw<{ id: string }[]>`
-      SELECT "id"
-      FROM "Organization"
-      WHERE "id" = ${existingCase.organizationId}
-      FOR UPDATE
-    `;
-
-    if (lockedOrganizations.length === 0) {
-      throw new AppError("Organization not found.", 404);
-    }
+    await lockNonTerminatedOrganization(tx, existingCase.organizationId);
 
     const lockedCases = await tx.$queryRaw<
       {
@@ -688,16 +678,7 @@ export const resolveOrganizationEnforcementCase = async (
       throw new AppError("Enforcement case not found.", 404);
     }
 
-    const lockedOrganizations = await tx.$queryRaw<{ id: string }[]>`
-      SELECT "id"
-      FROM "Organization"
-      WHERE "id" = ${existingCase.organizationId}
-      FOR UPDATE
-    `;
-
-    if (lockedOrganizations.length === 0) {
-      throw new AppError("Organization not found.", 404);
-    }
+    await lockNonTerminatedOrganization(tx, existingCase.organizationId);
 
     const lockedCases = await tx.$queryRaw<
       {

@@ -157,11 +157,19 @@ const setOrganizationArchiveState = async (
         name: true,
         archivedAt: true,
         suspendedAt: true,
+        terminatedAt: true,
       },
     });
 
     if (!organization) {
       throw new AppError("Organization not found", 404);
+    }
+
+    if (organization.terminatedAt) {
+      throw new AppError(
+        "This organization has been permanently terminated.",
+        409,
+      );
     }
 
     const platformConfiguration = await tx.platformConfiguration.findUnique({

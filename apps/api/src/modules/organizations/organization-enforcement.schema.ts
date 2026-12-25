@@ -39,3 +39,34 @@ export const resolveOrganizationEnforcementCaseSchema = z.object({
 export type ResolveOrganizationEnforcementCaseInput = z.infer<
   typeof resolveOrganizationEnforcementCaseSchema
 >;
+
+export const initiateOrganizationTerminationProposalSchema = z.object({
+  reason: z.string().trim().min(10).max(5000),
+});
+
+export type InitiateOrganizationTerminationProposalInput = z.infer<
+  typeof initiateOrganizationTerminationProposalSchema
+>;
+
+export const reviewOrganizationTerminationProposalSchema =
+  z.discriminatedUnion("decision", [
+    z.object({
+      decision: z.literal("APPROVE"),
+    }),
+    z.object({
+      decision: z.literal("REJECT"),
+      reason: z.string().trim().min(10).max(5000),
+    }),
+  ]);
+
+export type ReviewOrganizationTerminationProposalInput = z.infer<
+  typeof reviewOrganizationTerminationProposalSchema
+>;
+
+export const executeOrganizationTerminationSchema = z.object({
+  confirmationPhrase: z.string().min(1).max(500),
+});
+
+export type ExecuteOrganizationTerminationInput = z.infer<
+  typeof executeOrganizationTerminationSchema
+>;

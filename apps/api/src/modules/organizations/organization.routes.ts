@@ -16,6 +16,10 @@ import {
   reviewEmergencyOrganizationEnforcementCaseController,
   reassignOrganizationEnforcementCaseController,
   resolveOrganizationEnforcementCaseController,
+  initiateOrganizationTerminationProposalController,
+  reviewOrganizationTerminationProposalController,
+  issueOrganizationTerminationConfirmationController,
+  executeOrganizationTerminationController,
 } from "./organization.controller";
 
 const router = Router();
@@ -59,6 +63,7 @@ router.post(
   revokeOrganizationInvitationController,
 );
 
+// Archive and restore
 router.post(
   "/organizations/:organizationId/archive",
   archiveOrganizationController,
@@ -69,6 +74,7 @@ router.post(
   restoreOrganizationController,
 );
 
+// Organization enforcement
 router.post(
   "/organizations/:organizationId/enforcement-cases",
   createOrganizationEnforcementCaseController,
@@ -92,6 +98,27 @@ router.post(
 router.post(
   "/organizations/enforcement-cases/:caseId/resolve",
   resolveOrganizationEnforcementCaseController,
+);
+
+// Organization termination governance
+router.post(
+  "/organizations/enforcement-cases/:caseId/termination-proposals",
+  initiateOrganizationTerminationProposalController,
+);
+
+router.post(
+  "/organizations/termination-proposals/:proposalId/review",
+  reviewOrganizationTerminationProposalController,
+);
+
+router.post(
+  "/organizations/termination-proposals/:proposalId/confirmation",
+  issueOrganizationTerminationConfirmationController,
+);
+
+router.post(
+  "/organizations/termination-proposals/:proposalId/execute",
+  executeOrganizationTerminationController,
 );
 
 export default router;
