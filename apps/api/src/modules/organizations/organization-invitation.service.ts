@@ -187,11 +187,16 @@ export const createOrganizationInvitation = async (
           name: true,
           archivedAt: true,
           suspendedAt: true,
+          terminatedAt: true,
         },
       });
 
       if (!organization) {
         throw new AppError("Organization not found", 404);
+      }
+
+      if (organization.terminatedAt) {
+        throw new AppError("This organization has been permanently terminated.", 409);
       }
 
       if (organization.archivedAt || organization.suspendedAt) {
@@ -543,6 +548,7 @@ export const acceptOrganizationInvitation = async (
               name: true,
               archivedAt: true,
               suspendedAt: true,
+              terminatedAt: true,
             },
           },
         },
@@ -574,6 +580,10 @@ export const acceptOrganizationInvitation = async (
           message: "This invitation has expired",
           statusCode: 400,
         } satisfies ServiceError;
+      }
+
+      if (invitation.organization.terminatedAt) {
+        throw new AppError("This organization has been permanently terminated.", 409);
       }
 
       if (

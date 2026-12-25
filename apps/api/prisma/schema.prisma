@@ -67,6 +67,7 @@ model Organization {
   invitations           OrganizationInvitation[]
   platformConfiguration PlatformConfiguration?
   suspendedAt           DateTime?
+  terminatedAt          DateTime?
   enforcementCases      OrganizationEnforcementCase[]
 }
 
@@ -212,17 +213,21 @@ model PlatformEmployee {
   createdAt         DateTime         @default(now())
   updatedAt         DateTime         @updatedAt
 
-  user                      User                           @relation(fields: [userId], references: [id], onDelete: Restrict)
-  employmentHistory         EmploymentHistory[]
-  foundedPlatform           PlatformConfiguration?         @relation("PlatformFounder")
-  appointments              PlatformAppointment[]
-  appointmentsMade          PlatformAppointment[]          @relation("AppointmentAuthority")
-  appointmentHistory        PlatformAppointmentHistory[]   @relation("AppointmentHistoryActor")
-  enforcementCasesInitiated OrganizationEnforcementCase[]  @relation("EnforcementCaseInitiator")
-  enforcementCasesAssigned  OrganizationEnforcementCase[]  @relation("EnforcementCaseAssignee")
-  enforcementCasesApproved  OrganizationEnforcementCase[]  @relation("EnforcementCaseApprover")
-  enforcementEvents         OrganizationEnforcementEvent[] @relation("EnforcementEventActor")
-  enforcementCasesReviewed  OrganizationEnforcementCase[]  @relation("EnforcementCaseEmergencyReviewer")
+  user                           User                              @relation(fields: [userId], references: [id], onDelete: Restrict)
+  employmentHistory              EmploymentHistory[]
+  foundedPlatform                PlatformConfiguration?            @relation("PlatformFounder")
+  appointments                   PlatformAppointment[]
+  appointmentsMade               PlatformAppointment[]             @relation("AppointmentAuthority")
+  appointmentHistory             PlatformAppointmentHistory[]      @relation("AppointmentHistoryActor")
+  enforcementCasesInitiated      OrganizationEnforcementCase[]     @relation("EnforcementCaseInitiator")
+  enforcementCasesAssigned       OrganizationEnforcementCase[]     @relation("EnforcementCaseAssignee")
+  enforcementCasesApproved       OrganizationEnforcementCase[]     @relation("EnforcementCaseApprover")
+  enforcementEvents              OrganizationEnforcementEvent[]    @relation("EnforcementEventActor")
+  enforcementCasesReviewed       OrganizationEnforcementCase[]     @relation("EnforcementCaseEmergencyReviewer")
+  terminationProposalsInitiated  OrganizationTerminationProposal[] @relation("TerminationProposalInitiator")
+  terminationProposalsApproved   OrganizationTerminationProposal[] @relation("TerminationProposalApprover")
+  terminationProposalsExecuted   OrganizationTerminationProposal[] @relation("TerminationProposalExecutor")
+  terminationConfirmationsIssued OrganizationTerminationProposal[] @relation("TerminationConfirmationRecipient")
 }
 
 model EmploymentHistory {
@@ -366,6 +371,8 @@ model OrganizationEnforcementCase {
 
   events OrganizationEnforcementEvent[]
 
+  terminationProposals OrganizationTerminationProposal[]
+
   @@index([organizationId, status])
   @@index([status, nextReviewAt])
   @@index([initiatedByEmployeeId])
@@ -395,4 +402,39 @@ model OrganizationEnforcementEvent {
   @@index([caseId, createdAt])
   @@index([actorEmployeeId, createdAt])
   @@index([eventType, createdAt])
+}
+
+enum OrganizationTerminationProposalStatus {
+  PENDING_APPROVAL
+  RESPONSE_PERIOD
+  TERMINATED
+  REJECTED
+}
+
+model OrganizationTerminationProposal {
+  id                             String                                @id @default(uuid())
+  enforcementCaseId              String
+  initiatedByEmployeeId          String
+  approvedByEmployeeId           String?
+  executedByEmployeeId           String?
+  status                         OrganizationTerminationProposalStatus @default(PENDING_APPROVAL)
+  reason                         String
+  initiatedAt                    DateTime                              @default(now())
+  approvedAt                     DateTime?
+  responseDeadline               DateTime?
+  executedAt                     DateTime?
+  confirmationPhraseHash         String?
+  confirmationExpiresAt          DateTime?
+  confirmationIssuedToEmployeeId String?
+  confirmationIssuedTo           PlatformEmployee?                     @relation("TerminationConfirmationRecipient", fields: [confirmationIssuedToEmployeeId], references: [id], onDelete: Restrict)
+  confirmationUsedAt             DateTime?
+  createdAt                      DateTime                              @default(now())
+  updatedAt                      DateTime                              @updatedAt
+
+  enforcementCase OrganizationEnforcementCase @relation(fields: [enforcementCaseId], references: [id], onDelete: Restrict)
+  initiatedBy     PlatformEmployee            @relation("TerminationProposalInitiator", fields: [initiatedByEmployeeId], references: [id], onDelete: Restrict)
+  approvedBy      PlatformEmployee?           @relation("TerminationProposalApprover", fields: [approvedByEmployeeId], references: [id], onDelete: Restrict)
+  executedBy      PlatformEmployee?           @relation("TerminationProposalExecutor", fields: [executedByEmployeeId], references: [id], onDelete: Restrict)
+
+  @@index([status, responseDeadline])
 }

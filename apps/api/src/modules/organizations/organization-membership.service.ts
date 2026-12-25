@@ -86,11 +86,16 @@ export const changeOrganizationMemberRole = async (
         id: true,
         archivedAt: true,
         suspendedAt: true,
+        terminatedAt: true,
       },
     });
 
     if (!organization) {
       throw new AppError("Organization not found", 404);
+    }
+
+    if (organization.terminatedAt) {
+      throw new AppError("This organization has been permanently terminated.", 409);
     }
 
     if (organization.archivedAt || organization.suspendedAt) {
@@ -251,11 +256,16 @@ const terminateOrganizationMembership = async (
         id: true,
         archivedAt: true,
         suspendedAt: true,
+        terminatedAt: true,
       },
     });
 
     if (!organization) {
       throw new AppError("Organization not found", 404);
+    }
+
+    if (organization.terminatedAt) {
+      throw new AppError("This organization has been permanently terminated.", 409);
     }
 
     if (organization.archivedAt || organization.suspendedAt) {
@@ -488,11 +498,16 @@ export const transferOrganizationOwnership = async (
         id: true,
         archivedAt: true,
         suspendedAt: true,
+        terminatedAt: true,
       },
     });
 
     if (!organization) {
       throw new AppError("Organization not found", 404);
+    }
+
+    if (organization.terminatedAt) {
+      throw new AppError("This organization has been permanently terminated.", 409);
     }
 
     if (organization.archivedAt || organization.suspendedAt) {

@@ -28,10 +28,20 @@ import {
 } from "./organization-enforcement.service";
 
 import {
+  initiateOrganizationTerminationProposal,
+  reviewOrganizationTerminationProposal,
+  issueOrganizationTerminationConfirmation,
+  executeOrganizationTermination,
+} from "./organization-termination.service";
+
+import {
   createOrganizationEnforcementCaseSchema,
   reviewEmergencyOrganizationEnforcementCaseSchema,
   reassignOrganizationEnforcementCaseSchema,
   resolveOrganizationEnforcementCaseSchema,
+  initiateOrganizationTerminationProposalSchema,
+  reviewOrganizationTerminationProposalSchema,
+  executeOrganizationTerminationSchema,
 } from "./organization-enforcement.schema";
 
 import { organizationEnforcementCaseParamsSchema } from "./organization-http.schema";
@@ -42,6 +52,7 @@ import {
   organizationInvitationParamsSchema,
   acceptOrganizationInvitationSchema,
   transferOrganizationOwnershipSchema,
+  organizationTerminationProposalParamsSchema,
 } from "./organization-http.schema";
 
 export const createOrganizationController = async (
@@ -402,6 +413,113 @@ export const resolveOrganizationEnforcementCaseController = async (
     return res.status(200).json({
       success: true,
       message: "Organization enforcement case resolved successfully.",
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const initiateOrganizationTerminationProposalController = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const { caseId } = organizationEnforcementCaseParamsSchema.parse(
+      req.params,
+    );
+    const data = initiateOrganizationTerminationProposalSchema.parse(
+      req.body,
+    );
+
+    const result = await initiateOrganizationTerminationProposal(
+      caseId,
+      req.user!.id,
+      data,
+    );
+
+    return res.status(201).json({
+      success: true,
+      message: "Organization termination proposal initiated successfully.",
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const reviewOrganizationTerminationProposalController = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const { proposalId } =
+      organizationTerminationProposalParamsSchema.parse(req.params);
+    const data = reviewOrganizationTerminationProposalSchema.parse(
+      req.body,
+    );
+
+    const result = await reviewOrganizationTerminationProposal(
+      proposalId,
+      req.user!.id,
+      data,
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: "Organization termination proposal reviewed successfully.",
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const issueOrganizationTerminationConfirmationController = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const { proposalId } =
+      organizationTerminationProposalParamsSchema.parse(req.params);
+
+    const result = await issueOrganizationTerminationConfirmation(
+      proposalId,
+      req.user!.id,
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: "Termination confirmation phrase issued successfully. Store it securely; it will not be shown again.",
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const executeOrganizationTerminationController = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const { proposalId } =
+      organizationTerminationProposalParamsSchema.parse(req.params);
+    const data = executeOrganizationTerminationSchema.parse(req.body);
+
+    const result = await executeOrganizationTermination(
+      proposalId,
+      req.user!.id,
+      data,
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: "Organization terminated successfully.",
       data: result,
     });
   } catch (error) {
