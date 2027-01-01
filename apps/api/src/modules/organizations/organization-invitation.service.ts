@@ -196,7 +196,28 @@ export const createOrganizationInvitation = async (
       }
 
       if (organization.terminatedAt) {
-        throw new AppError("This organization has been permanently terminated.", 409);
+        throw new AppError(
+          "This organization has been permanently terminated.",
+          409,
+        );
+      }
+
+      const activeDeletionRequest =
+        await tx.organizationDeletionRequest.findFirst({
+          where: {
+            organizationId,
+            status: {
+              in: ["PENDING_CONFIRMATION", "GRACE_PERIOD"],
+            },
+          },
+          select: { id: true },
+        });
+
+      if (activeDeletionRequest) {
+        throw new AppError(
+          "New invitations cannot be created while an organization deletion request is active.",
+          409,
+        );
       }
 
       if (organization.archivedAt || organization.suspendedAt) {
@@ -583,7 +604,28 @@ export const acceptOrganizationInvitation = async (
       }
 
       if (invitation.organization.terminatedAt) {
-        throw new AppError("This organization has been permanently terminated.", 409);
+        throw new AppError(
+          "This organization has been permanently terminated.",
+          409,
+        );
+      }
+
+      const activeDeletionRequest =
+        await tx.organizationDeletionRequest.findFirst({
+          where: {
+            organizationId: invitation.organizationId,
+            status: {
+              in: ["PENDING_CONFIRMATION", "GRACE_PERIOD"],
+            },
+          },
+          select: { id: true },
+        });
+
+      if (activeDeletionRequest) {
+        throw new AppError(
+          "Invitations cannot be accepted while an organization deletion request is active.",
+          409,
+        );
       }
 
       if (
