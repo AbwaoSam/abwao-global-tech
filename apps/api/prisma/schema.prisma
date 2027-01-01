@@ -55,6 +55,13 @@ model PasswordResetToken {
   @@index([expiresAt])
 }
 
+enum OrganizationDeletionRequestStatus {
+  PENDING_CONFIRMATION
+  GRACE_PERIOD
+  CANCELLED
+  COMPLETED
+}
+
 model Organization {
   id          String    @id @default(uuid())
   name        String
@@ -62,6 +69,7 @@ model Organization {
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
   archivedAt  DateTime?
+  deletedAt   DateTime?
 
   memberships           Membership[]
   invitations           OrganizationInvitation[]
@@ -69,6 +77,9 @@ model Organization {
   suspendedAt           DateTime?
   terminatedAt          DateTime?
   enforcementCases      OrganizationEnforcementCase[]
+  deletionRequests      OrganizationDeletionRequest[]
+  legalHolds            OrganizationLegalHold[]
+  deletionCertificates  OrganizationDeletionCertificate[]
 }
 
 model Membership {
@@ -152,6 +163,74 @@ model OrganizationAuditLog {
   @@index([eventType, createdAt])
 }
 
+model OrganizationDeletionRequest {
+  id             String @id @default(uuid())
+  organizationId String
+
+  requestedByUserId String
+  status            OrganizationDeletionRequestStatus @default(PENDING_CONFIRMATION)
+
+  requestedAt         DateTime  @default(now())
+  confirmedAt         DateTime?
+  scheduledDeletionAt DateTime?
+
+  cancelledAt        DateTime?
+  cancelledByUserId  String?
+  cancellationReason String?
+
+  completedAt   DateTime?
+  certificateId String?                          @unique
+  certificate   OrganizationDeletionCertificate?
+
+  processingAttempts Int       @default(0)
+  nextAttemptAt      DateTime?
+  lastAttemptAt      DateTime?
+  lastErrorAt        DateTime?
+  lastErrorCode      String?
+  lastErrorMessage   String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  confirmationPhraseHash String?
+  confirmationExpiresAt  DateTime?
+  confirmationUsedAt     DateTime?
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, status])
+  @@index([status, scheduledDeletionAt])
+  @@index([requestedByUserId, requestedAt])
+  @@index([status, scheduledDeletionAt, nextAttemptAt])
+}
+
+model OrganizationDeletionCertificate {
+  id                String @id @default(uuid())
+  deletionRequestId String @unique
+  organizationId    String
+  certificateNumber String @unique
+
+  organizationNameSnapshot String
+  organizationCreatedAt    DateTime
+
+  requestedAt         DateTime
+  confirmedAt         DateTime
+  scheduledDeletionAt DateTime
+  completedAt         DateTime
+
+  retentionPolicyVersion String
+  deletedDataSummary     Json
+
+  certificateHash String   @unique
+  issuedAt        DateTime @default(now())
+
+  deletionRequest OrganizationDeletionRequest @relation(fields: [deletionRequestId], references: [id], onDelete: Restrict)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, issuedAt])
+}
+
 enum EmploymentStatus {
   ACTIVE
   SUSPENDED
@@ -228,6 +307,9 @@ model PlatformEmployee {
   terminationProposalsApproved   OrganizationTerminationProposal[] @relation("TerminationProposalApprover")
   terminationProposalsExecuted   OrganizationTerminationProposal[] @relation("TerminationProposalExecutor")
   terminationConfirmationsIssued OrganizationTerminationProposal[] @relation("TerminationConfirmationRecipient")
+  legalHoldsPlaced               OrganizationLegalHold[]           @relation("LegalHoldPlacer")
+  legalHoldsReleased             OrganizationLegalHold[]           @relation("LegalHoldReleaser")
+  legalHoldEvents                OrganizationLegalHoldEvent[]      @relation("LegalHoldEventActor")
 }
 
 model EmploymentHistory {
@@ -318,6 +400,16 @@ enum OrganizationEnforcementCaseType {
   DISCIPLINARY_ABUSE
   DISCIPLINARY_COMPLIANCE
   EMERGENCY_SECURITY
+}
+
+enum OrganizationLegalHoldStatus {
+  ACTIVE
+  RELEASED
+}
+
+enum OrganizationLegalHoldEventType {
+  PLACED
+  RELEASED
 }
 
 enum OrganizationEnforcementCaseStatus {
@@ -437,4 +529,58 @@ model OrganizationTerminationProposal {
   executedBy      PlatformEmployee?           @relation("TerminationProposalExecutor", fields: [executedByEmployeeId], references: [id], onDelete: Restrict)
 
   @@index([status, responseDeadline])
+}
+
+model OrganizationLegalHold {
+  id             String                      @id @default(uuid())
+  organizationId String
+  status         OrganizationLegalHoldStatus @default(ACTIVE)
+
+  matterReference String
+  reason          String
+
+  placedByEmployeeId String
+  placedAt           DateTime @default(now())
+
+  releasedByEmployeeId String?
+  releasedAt           DateTime?
+  releaseReason        String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  placedBy PlatformEmployee @relation("LegalHoldPlacer", fields: [placedByEmployeeId], references: [id], onDelete: Restrict)
+
+  releasedBy PlatformEmployee? @relation("LegalHoldReleaser", fields: [releasedByEmployeeId], references: [id], onDelete: Restrict)
+
+  events OrganizationLegalHoldEvent[]
+
+  @@index([organizationId, status])
+  @@index([status, placedAt])
+  @@index([placedByEmployeeId])
+  @@index([releasedByEmployeeId])
+}
+
+model OrganizationLegalHoldEvent {
+  id          String                         @id @default(uuid())
+  legalHoldId String
+  eventType   OrganizationLegalHoldEventType
+
+  actorEmployeeId             String
+  actorNameSnapshot           String
+  actorEmployeeNumberSnapshot String
+  authorityRoleSnapshot       String
+
+  reason    String
+  createdAt DateTime @default(now())
+
+  legalHold OrganizationLegalHold @relation(fields: [legalHoldId], references: [id], onDelete: Restrict)
+
+  actor PlatformEmployee @relation("LegalHoldEventActor", fields: [actorEmployeeId], references: [id], onDelete: Restrict)
+
+  @@index([legalHoldId, createdAt])
+  @@index([actorEmployeeId, createdAt])
+  @@index([eventType, createdAt])
 }

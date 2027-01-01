@@ -16,6 +16,21 @@ import {
   revokeOrganizationInvitation,
 } from "./organization-invitation.service";
 
+import {
+  placeOrganizationLegalHold,
+  listOrganizationLegalHolds,
+  getOrganizationLegalHold,
+  releaseOrganizationLegalHold,
+} from "./organization-legal-hold.service";
+
+import {
+  createOrganizationLegalHoldSchema,
+  releaseOrganizationLegalHoldSchema,
+  listOrganizationLegalHoldsSchema,
+  organizationLegalHoldParamsSchema,
+  organizationLegalHoldOrganizationParamsSchema,
+} from "./organization-legal-hold.schema";
+
 import { createOrganizationSchema } from "./organization.schema";
 import { changeMembershipRoleSchema } from "./organization-membership.schema";
 import { createOrganizationInvitationSchema } from "./organization-invitation.schema";
@@ -54,6 +69,17 @@ import {
   transferOrganizationOwnershipSchema,
   organizationTerminationProposalParamsSchema,
 } from "./organization-http.schema";
+
+import {
+  generateOrganizationDeletionPhrase,
+  confirmOrganizationDeletion,
+  cancelOrganizationDeletion,
+} from "./organization-deletion.service";
+
+import {
+  generateOrganizationDeletionPhraseSchema,
+  confirmOrganizationDeletionSchema,
+} from "./organization-deletion.schema";
 
 export const createOrganizationController = async (
   req: Request,
@@ -429,9 +455,7 @@ export const initiateOrganizationTerminationProposalController = async (
     const { caseId } = organizationEnforcementCaseParamsSchema.parse(
       req.params,
     );
-    const data = initiateOrganizationTerminationProposalSchema.parse(
-      req.body,
-    );
+    const data = initiateOrganizationTerminationProposalSchema.parse(req.body);
 
     const result = await initiateOrganizationTerminationProposal(
       caseId,
@@ -455,11 +479,10 @@ export const reviewOrganizationTerminationProposalController = async (
   next: NextFunction,
 ) => {
   try {
-    const { proposalId } =
-      organizationTerminationProposalParamsSchema.parse(req.params);
-    const data = reviewOrganizationTerminationProposalSchema.parse(
-      req.body,
+    const { proposalId } = organizationTerminationProposalParamsSchema.parse(
+      req.params,
     );
+    const data = reviewOrganizationTerminationProposalSchema.parse(req.body);
 
     const result = await reviewOrganizationTerminationProposal(
       proposalId,
@@ -483,8 +506,9 @@ export const issueOrganizationTerminationConfirmationController = async (
   next: NextFunction,
 ) => {
   try {
-    const { proposalId } =
-      organizationTerminationProposalParamsSchema.parse(req.params);
+    const { proposalId } = organizationTerminationProposalParamsSchema.parse(
+      req.params,
+    );
 
     const result = await issueOrganizationTerminationConfirmation(
       proposalId,
@@ -493,7 +517,8 @@ export const issueOrganizationTerminationConfirmationController = async (
 
     return res.status(200).json({
       success: true,
-      message: "Termination confirmation phrase issued successfully. Store it securely; it will not be shown again.",
+      message:
+        "Termination confirmation phrase issued successfully. Store it securely; it will not be shown again.",
       data: result,
     });
   } catch (error) {
@@ -507,8 +532,9 @@ export const executeOrganizationTerminationController = async (
   next: NextFunction,
 ) => {
   try {
-    const { proposalId } =
-      organizationTerminationProposalParamsSchema.parse(req.params);
+    const { proposalId } = organizationTerminationProposalParamsSchema.parse(
+      req.params,
+    );
     const data = executeOrganizationTerminationSchema.parse(req.body);
 
     const result = await executeOrganizationTermination(
@@ -520,6 +546,174 @@ export const executeOrganizationTerminationController = async (
     return res.status(200).json({
       success: true,
       message: "Organization terminated successfully.",
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const generateOrganizationDeletionPhraseController = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const { organizationId } = organizationParamsSchema.parse(req.params);
+    const data = generateOrganizationDeletionPhraseSchema.parse(req.body);
+
+    const result = await generateOrganizationDeletionPhrase(
+      organizationId,
+      req.user!.id,
+      data,
+    );
+
+    return res.status(200).json({
+      success: true,
+      message:
+        "Confirmation phrase generated. Save it securely; it will only be displayed once.",
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const confirmOrganizationDeletionController = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const { organizationId } = organizationParamsSchema.parse(req.params);
+    const data = confirmOrganizationDeletionSchema.parse(req.body);
+
+    const result = await confirmOrganizationDeletion(
+      organizationId,
+      req.user!.id,
+      data,
+    );
+
+    return res.status(200).json({
+      success: true,
+      message:
+        "Organization deletion confirmed. The 30-day grace period has started.",
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const cancelOrganizationDeletionController = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const { organizationId } = organizationParamsSchema.parse(req.params);
+
+    const result = await cancelOrganizationDeletion(
+      organizationId,
+      req.user!.id,
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: "Organization deletion cancelled successfully.",
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const placeOrganizationLegalHoldController = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const { organizationId } =
+      organizationLegalHoldOrganizationParamsSchema.parse(req.params);
+
+    const data = createOrganizationLegalHoldSchema.parse(req.body);
+
+    const result = await placeOrganizationLegalHold(
+      organizationId,
+      req.user!.id,
+      data,
+    );
+
+    return res.status(201).json({
+      success: true,
+      message: "Organization legal hold placed successfully.",
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const listOrganizationLegalHoldsController = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const filters = listOrganizationLegalHoldsSchema.parse(req.query);
+
+    const result = await listOrganizationLegalHolds(req.user!.id, filters);
+
+    return res.status(200).json({
+      success: true,
+      message: "Organization legal holds retrieved successfully.",
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getOrganizationLegalHoldController = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const { legalHoldId } = organizationLegalHoldParamsSchema.parse(req.params);
+
+    const result = await getOrganizationLegalHold(req.user!.id, legalHoldId);
+
+    return res.status(200).json({
+      success: true,
+      message: "Organization legal hold retrieved successfully.",
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const releaseOrganizationLegalHoldController = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const { legalHoldId } = organizationLegalHoldParamsSchema.parse(req.params);
+
+    const data = releaseOrganizationLegalHoldSchema.parse(req.body);
+
+    const result = await releaseOrganizationLegalHold(
+      legalHoldId,
+      req.user!.id,
+      data,
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: "Organization legal hold released successfully.",
       data: result,
     });
   } catch (error) {

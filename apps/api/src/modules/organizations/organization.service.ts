@@ -172,6 +172,24 @@ const setOrganizationArchiveState = async (
       );
     }
 
+    const activeDeletionRequest =
+      await tx.organizationDeletionRequest.findFirst({
+        where: {
+          organizationId,
+          status: {
+            in: ["PENDING_CONFIRMATION", "GRACE_PERIOD"],
+          },
+        },
+        select: { id: true, status: true },
+      });
+
+    if (activeDeletionRequest) {
+      throw new AppError(
+        "Organization archive and restore actions are unavailable while an organization deletion request is active.",
+        409,
+      );
+    }
+
     const platformConfiguration = await tx.platformConfiguration.findUnique({
       where: { id: "platform" },
       select: { operatorOrganizationId: true },

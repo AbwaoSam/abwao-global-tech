@@ -23,6 +23,28 @@ const lockOrganization = async (
   return rows.length === 1;
 };
 
+const assertNoActiveOrganizationDeletion = async (
+  tx: TransactionClient,
+  organizationId: string,
+): Promise<void> => {
+  const activeDeletionRequest = await tx.organizationDeletionRequest.findFirst({
+    where: {
+      organizationId,
+      status: {
+        in: ["PENDING_CONFIRMATION", "GRACE_PERIOD"],
+      },
+    },
+    select: { id: true },
+  });
+
+  if (activeDeletionRequest) {
+    throw new AppError(
+      "Membership operations are unavailable while an organization deletion request is active.",
+      409,
+    );
+  }
+};
+
 const lockUsers = async (
   tx: TransactionClient,
   userIds: string[],
@@ -95,8 +117,13 @@ export const changeOrganizationMemberRole = async (
     }
 
     if (organization.terminatedAt) {
-      throw new AppError("This organization has been permanently terminated.", 409);
+      throw new AppError(
+        "This organization has been permanently terminated.",
+        409,
+      );
     }
+
+    await assertNoActiveOrganizationDeletion(tx, organizationId);
 
     if (organization.archivedAt || organization.suspendedAt) {
       throw new AppError(
@@ -265,8 +292,13 @@ const terminateOrganizationMembership = async (
     }
 
     if (organization.terminatedAt) {
-      throw new AppError("This organization has been permanently terminated.", 409);
+      throw new AppError(
+        "This organization has been permanently terminated.",
+        409,
+      );
     }
+
+    await assertNoActiveOrganizationDeletion(tx, organizationId);
 
     if (organization.archivedAt || organization.suspendedAt) {
       throw new AppError(
@@ -507,7 +539,10 @@ export const transferOrganizationOwnership = async (
     }
 
     if (organization.terminatedAt) {
-      throw new AppError("This organization has been permanently terminated.", 409);
+      throw new AppError(
+        "This organization has been permanently terminated.",
+        409,
+      );
     }
 
     if (organization.archivedAt || organization.suspendedAt) {
@@ -611,6 +646,41 @@ export const transferOrganizationOwnership = async (
     // Check the incoming owner's capacity while the membership
     // mutation mutex and both user row locks are still held.
     await assertOrganizationOwnershipCapacity(tx, targetUserId);
+
+    // Ownership transfer automatically cancels any active deletion request.
+    const deletionCancellationTime = new Date();
+
+    const cancelledDeletionRequests =
+      await tx.organizationDeletionRequest.updateMany({
+        where: {
+          organizationId,
+          status: {
+            in: ["PENDING_CONFIRMATION", "GRACE_PERIOD"],
+          },
+        },
+        data: {
+          status: "CANCELLED",
+          cancelledAt: deletionCancellationTime,
+          cancelledByUserId: actorUserId,
+          cancellationReason: "Ownership transferred",
+          confirmationPhraseHash: null,
+          confirmationExpiresAt: null,
+          updatedAt: deletionCancellationTime,
+        },
+      });
+
+    if (cancelledDeletionRequests.count > 0) {
+      await createOrganizationAuditLog(tx, {
+        organizationId,
+        actorUserId,
+        actorNameSnapshot: `${actorMembership.user.firstName} ${actorMembership.user.lastName}`,
+        eventType: AUDIT_EVENTS.ORGANIZATION_DELETION_CANCELLED,
+        details: {
+          reason: "Ownership transferred",
+          cancelledRequestCount: cancelledDeletionRequests.count,
+        },
+      });
+    }
 
     // Demote the outgoing owner first to respect the partial
     // unique index. The deferred constraint validates the final

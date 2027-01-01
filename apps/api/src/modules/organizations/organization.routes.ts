@@ -20,6 +20,13 @@ import {
   reviewOrganizationTerminationProposalController,
   issueOrganizationTerminationConfirmationController,
   executeOrganizationTerminationController,
+  generateOrganizationDeletionPhraseController,
+  confirmOrganizationDeletionController,
+  cancelOrganizationDeletionController,
+  placeOrganizationLegalHoldController,
+  listOrganizationLegalHoldsController,
+  getOrganizationLegalHoldController,
+  releaseOrganizationLegalHoldController,
 } from "./organization.controller";
 
 const router = Router();
@@ -119,6 +126,40 @@ router.post(
 router.post(
   "/organizations/termination-proposals/:proposalId/execute",
   executeOrganizationTerminationController,
+);
+
+// Organization deletion governance
+router.post(
+  "/organizations/:organizationId/deletion/confirmation-phrase",
+  generateOrganizationDeletionPhraseController,
+);
+
+router.post(
+  "/organizations/:organizationId/deletion/confirm",
+  confirmOrganizationDeletionController,
+);
+
+router.post(
+  "/organizations/:organizationId/deletion/cancel",
+  cancelOrganizationDeletionController,
+);
+
+// Organization legal-hold governance
+router.post(
+  "/organizations/:organizationId/legal-holds",
+  placeOrganizationLegalHoldController,
+);
+
+router.get("/organizations/legal-holds", listOrganizationLegalHoldsController);
+
+router.get(
+  "/organizations/legal-holds/:legalHoldId",
+  getOrganizationLegalHoldController,
+);
+
+router.post(
+  "/organizations/legal-holds/:legalHoldId/release",
+  releaseOrganizationLegalHoldController,
 );
 
 export default router;
